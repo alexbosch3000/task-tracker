@@ -86,7 +86,7 @@ paths:
                     warnings: [{ code: label-created, message: 'New label: pilotage' }]
                 state:
                   serverTime: '2026-12-30T09:41:00+01:00'
-                  toReviewCount: 0
+                  toReviewCount: zero
                   labels: [{ id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c3001, name: pilotage }]
                   providers: []
                   sources: []
