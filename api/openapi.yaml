@@ -10,7 +10,7 @@ info:
     - Every change of a task or a session is a command, sent in a batch. This is what makes offline entry work.
     - The client creates the identifiers of commands, tasks and sessions. Sending a command twice has no further effect.
     - A command is never lost. If it cannot be applied, its outcome is `to-review`.
-    - Instants are RFC 3339 with an offset. Durations are whole seconds.
+    - Instants are RFC 3339 with an offset and milliseconds, and are never rounded. Durations are computed from exact instants, then given in whole seconds.
     - Fields owned by an external tool are read-only here (see `ExternalTask`).
     - Clients ignore fields and enum values that they do not know. Only a breaking change creates `/v2`.
 
@@ -579,15 +579,19 @@ components:
         - { $ref: '#/components/schemas/CommandBase' }
         - { type: object, properties: { type: { const: reopen-task } } }
     UpdateTask:
-      description: Only the fields present change. On a linked task, `title` becomes the local note
+      description: |
+        Only the fields present change. On a linked task, a value typed for a field listed in `external.ownedFields`
+        is not lost: it is added to the note, with a `kept-as-note` warning.
       allOf:
         - { $ref: '#/components/schemas/CommandBase' }
         - type: object
           properties:
             type: { const: update-task }
             title: { type: string, minLength: 1, maxLength: 500 }
+            description: { type: [string, 'null'], maxLength: 10000 }
             note: { type: [string, 'null'], maxLength: 2000 }
-            plannedStartAt: { type: [string, 'null'], format: date-time }
+            plannedStart: { oneOf: [{ $ref: '#/components/schemas/PlannedDate' }, { type: 'null' }] }
+            plannedEnd: { oneOf: [{ $ref: '#/components/schemas/PlannedDate' }, { type: 'null' }] }
             labels: { type: array, items: { type: string, minLength: 1, maxLength: 40 }, description: The full list of local labels. An unknown label is created }
     AddSession:
       description: Work logged afterwards
@@ -634,7 +638,7 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, enum: [parallel-work, label-created, sessions-merged, title-kept-as-note, clock-drift] }
+        code: { type: string, enum: [parallel-work, label-created, sessions-merged, kept-as-note, clock-drift] }
         message: { type: string }
         relatedTaskId: { type: string, format: uuid, description: 'For `parallel-work`: the other running task' }
     CommandToReview:
@@ -647,18 +651,31 @@ components:
 
     # --- Tasks
     WorkState: { type: string, enum: [planned, todo, running, paused, done, cancelled], description: The user's own work. Not the status in the external tool }
+    PlannedDate:
+      type: object
+      required: [at, dayOnly]
+      properties:
+        at: { type: string, format: date-time, description: "The start of the day in the user's time zone if `dayOnly`" }
+        dayOnly: { type: boolean, description: The plan gives a day and no time }
     Task:
       type: object
+      description: |
+        `title`, `plannedStart`, `plannedEnd` and `description` are the same fields for a local task and for a linked one.
+        If the task is linked, those listed in `external.ownedFields` carry the value of the tool and are read-only.
+        Planned dates and real dates (`firstStartAt`, `closedAt`, sessions) are always separate.
       required: [id, title, workState, labels, closedWorkSeconds, interruptions]
       properties:
         id: { type: string, format: uuid }
-        title: { type: string, description: The external title if the task is linked }
-        note: { type: string }
+        title: { type: string }
+        note: { type: string, description: 'Personal, never sent to a tool. Editable on every task' }
         workState: { $ref: '#/components/schemas/WorkState' }
         labels: { type: array, items: { type: string }, description: Local labels }
-        plannedStartAt: { type: string, format: date-time }
-        firstStartAt: { type: string, format: date-time }
-        closedAt: { type: string, format: date-time }
+        plannedStart: { $ref: '#/components/schemas/PlannedDate' }
+        plannedEnd: { $ref: '#/components/schemas/PlannedDate' }
+        firstStartAt: { type: string, format: date-time, description: Real start }
+        closedAt: { type: string, format: date-time, description: Real end }
+        startDriftSeconds: { type: integer, description: 'Real start minus planned start. Positive: late. A multiple of 86400 if the plan gives a day only' }
+        endDriftSeconds: { type: integer, description: 'Real end minus planned end, same rule. On an open task: present once the planned end is over. Absent if the task is cancelled' }
         runningSince: { type: string, format: date-time, description: Present while the task runs }
         closedWorkSeconds: { type: integer, minimum: 0, description: 'Work of the ended sessions. The client adds the time since `runningSince`' }
         interruptions: { type: integer, minimum: 0 }
@@ -668,7 +685,9 @@ components:
         - { $ref: '#/components/schemas/Task' }
         - type: object
           required: [sessions]
-          properties: { sessions: { type: array, items: { $ref: '#/components/schemas/Session' } } }
+          properties:
+            description: { type: string, description: 'Plain text. Not in the lists, to keep them light' }
+            sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
     Session:
       type: object
       required: [id, startedAt]
@@ -681,14 +700,17 @@ components:
       type: object
       readOnly: true
       description: What the external tool says. The tool prevails
-      required: [provider, status, statusGroup, syncedAt, missing]
+      required: [provider, status, statusGroup, ownedFields, syncedAt, missing]
       properties:
         provider: { $ref: '#/components/schemas/Provider' }
         key: { type: string }
         url: { type: string, format: uri }
         status: { type: string, description: As the tool names it }
         statusGroup: { type: string, enum: [open, done, cancelled] }
-        dueAt: { type: string, format: date-time }
+        ownedFields:
+          type: array
+          items: { type: string, enum: [title, description, plannedStart, plannedEnd] }
+          description: Fields of the task whose value comes from the tool. Always title and description, and a planned date if the tool has one
         labels: { type: array, items: { type: string } }
         syncedAt: { type: string, format: date-time }
         missing: { type: boolean, description: No longer found in the tool. The sessions are kept }
@@ -796,7 +818,7 @@ components:
         taskId: { type: string, format: uuid }
         accountId: { type: string, format: uuid, description: 'For `create-task`: where to create it' }
         kind: { type: string, enum: [update-field, create-task, log-time] }
-        field: { type: string, enum: [title, status, dueAt] }
+        field: { type: string, enum: [title, status, plannedEnd], description: 'The description is never sent: plain text would erase its formatting' }
         newValue: { description: 'A text, a date, or `{sessionIds: [...]}` for `log-time`' }
     OutboundChange:
       allOf:

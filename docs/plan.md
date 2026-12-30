@@ -3,8 +3,8 @@
 One step = one Claude Code session = one branch = one pull request. A step starts only when the previous one is merged,
 unless its line says otherwise. Each step ends with its "Done when" list, checked by a test or a command, never by a statement.
 
-Status of the design: architecture, contracts and database model are approved (2026-12-30). The rules listed in assumption A4 of
-[decisions.md](decisions.md) are still to be approved, before step 1.2.
+Status of the design: architecture, contracts and database model are approved (2026-12-30). The entry rules were approved the same day. Two
+assumptions are still open in [decisions.md](decisions.md): A6 and A7.
 
 ## Overview
 
@@ -141,7 +141,7 @@ Done when: a state with 200 open tasks answers under 100 ms at the 95th percenti
 `GET /reports/time`, `GET /reports/tasks`.
 - Days are cut in the user's time zone.
 
-Done when: the examples of `domain-rules.md`, section 3, are tests, with a session over midnight and one over a change of time.
+Done when: the examples of `domain-rules.md`, sections 3 and 4, are tests, with a session over midnight and one over a change of time.
 
 ### 1.7 Admin API
 Everything marked `x-lot: 1` in `openapi-admin.yaml`, and `GET /export`.
@@ -164,6 +164,8 @@ Done when: Playwright creates, pauses and finishes a task without network, reloa
 
 ### 1.10 PWA: detail, review and reports
 Task detail with corrections by 5 and 30 min, typed times, labels. List "to review". Reports with total time and real time side by side.
+- Planned and real dates side by side, with the drift. Display rules in `domain-rules.md`, section 5.
+- Description in the detail. A field owned by a tool shows a lock and the name of the tool (lot 2).
 - Parallel work: warning that does not block, with "keep both" and "interrupt the first".
 - Keyboard: one key for each main action, list shown with `?`.
 
@@ -188,7 +190,7 @@ Done when: no open defect of the week loses or falsifies time.
 - 2.4 To Do connector, read-only (`Tasks.Read`), tested with WireMock on recorded answers without personal data.
 - 2.5 Typed keys and `task_alias`: a task created offline that already exists.
 - 2.6 PWA: connect, choose the lists, freshness, external status beside the work status.
-- 2.7 Real account: close every "to confirm" of `external-apis.md` for To Do. Does a task that moves to another list change its id?
+- 2.7 Real account: close every "to confirm" of `external-apis.md` for To Do. Do immutable identifiers keep the id of a task that moves to another list?
 
 Done when: the token held by the application is refused by Microsoft for a write; one day of real use shows no wrong "missing" mark.
 
@@ -212,7 +214,7 @@ or you use Claude Code locally on Windows for this lot.
 
 ## Lot 5 - Professional instance
 
-- 5.0 Written agreement of the company on where the data is stored. Nothing starts without it.
+- 5.0 Written agreement of the company on where the data is stored, descriptions of issues included. Nothing starts without it.
 - 5.1 Second instance, own database, own keys, same image. Its host is chosen here. On Kubernetes: Kustomize, one replica, `maxSurge: 1`.
 - 5.2 Jira connector. Incremental read with a 10 min overlap, single read by key when an issue leaves the query.
 - 5.3 Planner connector.

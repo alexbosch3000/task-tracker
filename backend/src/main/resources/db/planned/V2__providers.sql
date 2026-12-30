@@ -48,7 +48,9 @@ CREATE TABLE external_task (
     title               text        NOT NULL,
     status              text        NOT NULL,          -- as the tool names it
     status_group        text        NOT NULL CHECK (status_group IN ('open', 'done', 'cancelled')),
-    due_at              timestamptz,
+    description         text,                          -- converted to plain text
+    start_at            timestamptz,                   -- the tools plan by day: start of that day in the user's time zone
+    due_at              timestamptz,                   -- same
     closed_at           timestamptz,
     labels              text[]      NOT NULL DEFAULT '{}',
     external_version    text,                          -- etag or update time, to detect a change
@@ -71,21 +73,33 @@ CREATE TABLE task_alias (
     CHECK (alias_id <> task_id)
 );
 
--- What the clients read. The external tool prevails for the fields that it owns.
+-- What the clients read: one field for a title, a description or a planned date, whatever its origin.
+-- The tool owns the title and the description of a linked task, and a planned date only if it has one.
 CREATE VIEW task_overview AS
 SELECT t.id, t.user_id,
        coalesce(e.title, t.title)                              AS title,
+       CASE WHEN e.task_id IS NULL THEN t.description ELSE e.description END AS description,
        e.external_key, e.url, e.status                         AS external_status,
-       m.state                                                 AS work_state,
+       CASE WHEN m.state NOT IN ('planned', 'todo') THEN m.state
+            WHEN p.start_at > now() THEN 'planned' ELSE 'todo' END AS work_state,
        coalesce(e.status_group, t.status)                      AS resolution,  -- used by "resolved" and "cancelled" KPIs
        CASE WHEN e.task_id IS NULL THEN t.closed_at ELSE e.closed_at END AS resolved_at,
-       e.due_at, t.planned_start_at, t.note,
+       p.start_at AS planned_start_at, p.start_day_only AS planned_start_day_only,
+       p.end_at   AS planned_end_at,   p.end_day_only   AS planned_end_day_only,
+       m.first_start, t.closed_at, t.note,
        e.task_id IS NOT NULL                                   AS linked,
        e.missing_since IS NOT NULL                             AS missing,
-       m.work_time, m.elapsed_time, m.interruptions
+       m.work_time, m.elapsed_time, m.interruptions,
+       start_drift(p.start_at, m.first_start, p.start_day_only, u.time_zone) AS start_drift,
+       CASE WHEN t.status <> 'cancelled' THEN end_drift(p.end_at, coalesce(t.closed_at, e.closed_at), p.end_day_only, u.time_zone) END AS end_drift
 FROM task t
+JOIN app_user u ON u.id = t.user_id
 JOIN task_metrics m ON m.task_id = t.id
-LEFT JOIN external_task e ON e.task_id = t.id;
+LEFT JOIN external_task e ON e.task_id = t.id
+CROSS JOIN LATERAL (
+    SELECT coalesce(e.start_at, t.planned_start_at) AS start_at, e.start_at IS NOT NULL OR t.planned_start_day_only AS start_day_only,
+           coalesce(e.due_at, t.planned_end_at)     AS end_at,   e.due_at IS NOT NULL OR t.planned_end_day_only     AS end_day_only
+) p;
 
 -- One scheduled job at a time across all backend instances (ShedLock, standard structure).
 CREATE TABLE shedlock (

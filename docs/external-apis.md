@@ -48,6 +48,7 @@ Follow `@odata.nextLink` until the last page. The delta calls are not used: foll
 |---|---|---|---|
 | My tasks, every 15 min | `GET https://graph.microsoft.com/v1.0/me/planner/tasks` | `Tasks.Read` | checked |
 | Name of a plan | `GET /v1.0/planner/plans/{planId}` | `Tasks.Read` | to confirm |
+| Description, only if `hasDescription` and the task has changed | `GET /v1.0/planner/tasks/{id}/details` | `Tasks.Read` | path checked, permission to confirm |
 
 The delta calls are not used: they exist only in `/beta`.
 
@@ -62,7 +63,7 @@ The delta calls are not used: they exist only in `/beta`.
 ```json
 {
   "jql": "(assignee = currentUser() AND statusCategory != Done) AND updated >= \"-15m\" ORDER BY updated ASC",
-  "fields": ["summary", "status", "duedate", "labels", "updated", "resolutiondate"],
+  "fields": ["summary", "description", "status", "duedate", "labels", "updated", "resolutiondate"],
   "maxResults": 100
 }
 ```
@@ -80,10 +81,16 @@ The delta calls are not used: they exist only in `/beta`.
 | `title` | `title` | `title` | `fields.summary` |
 | `status` | `status` | from `percentComplete` | `fields.status.name` |
 | `status_group` = done | `completed` | `percentComplete` = 100 | status category `done` |
+| `description` | `body.content` | `description` of the task details | `fields.description` |
+| `start_at` | `startDateTime` | `startDateTime` | none: "Start date" is a custom field in Jira |
 | `due_at` | `dueDateTime` | `dueDateTime` | `fields.duedate` |
 | `closed_at` | `completedDateTime` | `completedDateTime` | `fields.resolutiondate` |
 | `labels` | `categories` | `appliedCategories` | `fields.labels` |
 | `external_version` | `@odata.etag` | `@odata.etag` | `fields.updated` |
+
+- Descriptions come in three formats: text or HTML (To Do), text (Planner), Atlassian Document Format (Jira). All are converted to plain text, 10,000 characters at most. No HTML from a tool is ever displayed. The link opens the original.
+- `start_at` and `due_at` are read as days, not times. To confirm for Planner on a real account.
+- By default the `id` of a To Do task changes when it moves to another list (vendor documentation). Ask for immutable identifiers with the header `Prefer: IdType="ImmutableId"`. To confirm on a real account.
 
 None of the three has a general "cancelled" status. For Jira, `providers.jira.cancelledStatuses` in the instance configuration lists the status names that count as cancelled.
 

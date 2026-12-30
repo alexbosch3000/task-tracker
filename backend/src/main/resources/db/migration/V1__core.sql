@@ -2,7 +2,9 @@
 -- Principles
 --   * Every durable fact is a row. Nothing is derived and stored: state and KPIs come from views.
 --   * Identifiers of tasks, sessions and commands are created by the client, so that offline entry works.
---   * All instants are timestamptz. The user's time zone is only used to cut days in reports.
+--   * All instants are timestamptz, kept to the millisecond and never rounded. The user's time zone is only
+--     used to cut days, in reports and in plans. Shortening a time is the work of the display.
+--   * Planned dates and real dates are separate facts. A correction of one never changes the other.
 -- Requires PostgreSQL 14 or later (multiranges).
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -29,9 +31,14 @@ CREATE TABLE task (
     id               uuid        PRIMARY KEY,          -- created by the client
     user_id          uuid        NOT NULL REFERENCES app_user,
     title            text        NOT NULL CHECK (btrim(title) <> ''),
+    description      text,                             -- plain text
     note             text,                             -- always local, never sent to an external tool
     status           text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
-    planned_start_at timestamptz,                      -- a date to come makes the task "planned"
+    -- The plan. "day only": the user gave a day without a time, stored as the start of that day.
+    planned_start_at       timestamptz,                -- a date to come makes the task "planned"
+    planned_start_day_only boolean NOT NULL DEFAULT false,
+    planned_end_at         timestamptz,
+    planned_end_day_only   boolean NOT NULL DEFAULT false,
     closed_at        timestamptz,
     version          integer     NOT NULL DEFAULT 0,   -- optimistic lock
     created_at       timestamptz NOT NULL DEFAULT now(),
@@ -117,6 +124,19 @@ CREATE TABLE admin_event (
 );
 CREATE INDEX admin_event_time_idx ON admin_event (occurred_at);
 
+-- Drift: real date minus planned date. Positive: late. In whole days if the plan gives a day only.
+CREATE FUNCTION start_drift(p_planned timestamptz, p_real timestamptz, p_day_only boolean, p_zone text)
+RETURNS interval LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN p_day_only THEN make_interval(days => (p_real AT TIME ZONE p_zone)::date - (p_planned AT TIME ZONE p_zone)::date)
+                ELSE p_real - p_planned END;
+$$;
+-- An open task has an end drift only once its planned end is over: it then grows until the task is closed.
+CREATE FUNCTION end_drift(p_planned timestamptz, p_closed timestamptz, p_day_only boolean, p_zone text)
+RETURNS interval LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN p_closed IS NOT NULL OR d > interval '0' THEN d END
+    FROM (SELECT start_drift(p_planned, coalesce(p_closed, now()), p_day_only, p_zone) AS d) x;
+$$;
+
 -- Derived state and figures of each task. Views only: a corrected session corrects every KPI at once.
 CREATE VIEW task_metrics AS
 SELECT t.id AS task_id,
@@ -128,8 +148,11 @@ SELECT t.id AS task_id,
        s.first_start,
        coalesce(s.work, interval '0')                               AS work_time,     -- pauses excluded
        coalesce(coalesce(t.closed_at, now()) - s.first_start, interval '0') AS elapsed_time, -- pauses included
-       greatest(s.sessions - CASE WHEN t.status = 'open' AND NOT s.running THEN 0 ELSE 1 END, 0) AS interruptions
+       greatest(s.sessions - CASE WHEN t.status = 'open' AND NOT s.running THEN 0 ELSE 1 END, 0) AS interruptions,
+       start_drift(t.planned_start_at, s.first_start, t.planned_start_day_only, u.time_zone) AS start_drift,
+       CASE WHEN t.status <> 'cancelled' THEN end_drift(t.planned_end_at, t.closed_at, t.planned_end_day_only, u.time_zone) END AS end_drift
 FROM task t
+JOIN app_user u ON u.id = t.user_id
 CROSS JOIN LATERAL (
     SELECT count(*)::int                                            AS sessions,
            coalesce(bool_or(w.ended_at IS NULL), false)             AS running,

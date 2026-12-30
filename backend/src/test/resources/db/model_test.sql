@@ -120,4 +120,48 @@ INSERT INTO instance_config (document, updated_by) VALUES ('{"name": "personal"}
 SELECT refused($q$ INSERT INTO instance_config (document, updated_by) VALUES ('{}', 'sub-1') $q$, '23505');
 SELECT refused($q$ INSERT INTO instance_config (only_row, document, updated_by) VALUES (false, '{}', 'sub-1') $q$, '23514');
 
+-- 11. Times are kept to the millisecond
+INSERT INTO task (id, user_id, title) VALUES (uid(90), uid(1), 'H');
+INSERT INTO work_session VALUES (uid(91), uid(90), '2026-12-29 17:00:00.123', '2026-12-29 17:00:01.456', NULL);
+DO $$ BEGIN
+    ASSERT (SELECT to_char(started_at, 'HH24:MI:SS.MS') = '17:00:00.123' FROM work_session WHERE id = uid(91));
+    ASSERT (SELECT work_time = '1.333 s' FROM task_metrics WHERE task_id = uid(90));
+END $$;
+
+-- 12. Planned dates against real dates
+INSERT INTO task (id, user_id, title, status, closed_at, planned_start_at, planned_start_day_only, planned_end_at, planned_end_day_only) VALUES
+    (uid(100), uid(1), 'By time',      'done',      '2026-12-29 11:30', '2026-12-29 09:00', false, '2026-12-29 11:00', false),
+    (uid(101), uid(1), 'By day',       'done',      '2026-12-29 23:30', '2026-12-28 00:00', true,  '2026-12-29 00:00', true),
+    (uid(102), uid(1), 'Overdue',      'open',      NULL,               NULL,               false, now() - interval '2 h', false),
+    (uid(103), uid(1), 'Not due',      'open',      NULL,               NULL,               false, now() + interval '2 h', false),
+    (uid(104), uid(1), 'Cancelled',    'cancelled', '2026-12-29 12:00', NULL,               false, '2026-12-29 11:00', false),
+    (uid(105), uid(1), 'Clock change', 'done',      '2026-03-30 10:00', NULL,               false, '2026-03-28 00:00', true);
+INSERT INTO work_session VALUES (uid(110), uid(100), '2026-12-29 08:45', '2026-12-29 11:30', NULL), (uid(111), uid(101), '2026-12-29 08:00', '2026-12-29 09:00', NULL);
+DO $$ DECLARE v task_overview; BEGIN
+    ASSERT (SELECT start_drift = '-15 min' AND end_drift = '30 min' FROM task_metrics WHERE task_id = uid(100)), 'early start, late end';
+    ASSERT (SELECT start_drift = '1 day' AND end_drift = '0' FROM task_metrics WHERE task_id = uid(101)), 'closed on the planned day is on time';
+    ASSERT (SELECT start_drift IS NULL AND end_drift BETWEEN '2 h' AND '2 h 1 min' FROM task_metrics WHERE task_id = uid(102)), 'open and overdue';
+    ASSERT (SELECT end_drift IS NULL FROM task_metrics WHERE task_id = uid(103)), 'open and not due';
+    ASSERT (SELECT end_drift IS NULL FROM task_metrics WHERE task_id = uid(104)), 'cancelled';
+    ASSERT (SELECT end_drift = '2 days' FROM task_metrics WHERE task_id = uid(105)), 'summer time starts in between';
+
+    -- A linked task: title, description and due date come from the tool. The tool has no start date, so the local one stays
+    INSERT INTO external_task (task_id, provider_account_id, external_id, title, description, due_at, status, status_group)
+        VALUES (uid(100), uid(50), '10011', 'Titre Jira', 'Texte Jira', '2026-12-28 00:00', 'Open', 'open');
+    UPDATE task SET description = 'local' WHERE id IN (uid(100), uid(101));
+    SELECT * INTO v FROM task_overview WHERE id = uid(100);
+    ASSERT v.title = 'Titre Jira' AND v.description = 'Texte Jira' AND v.planned_end_day_only AND v.end_drift = '1 day', v::text;
+    ASSERT v.planned_start_at = '2026-12-29 09:00' AND NOT v.planned_start_day_only AND v.start_drift = '-15 min', v::text;
+    SELECT * INTO v FROM task_overview WHERE id = uid(101);
+    ASSERT v.title = 'By day' AND v.description = 'local', v::text;
+
+    -- An empty description in the tool is shown empty: the local text must not look like the text of the tool
+    UPDATE external_task SET description = NULL WHERE task_id = uid(100);
+    ASSERT (SELECT description IS NULL FROM task_overview WHERE id = uid(100));
+
+    -- A start date to come in the tool makes the task planned
+    UPDATE external_task SET start_at = now() + interval '3 days' WHERE task_id = uid(71);
+    ASSERT (SELECT work_state = 'planned' FROM task_overview WHERE id = uid(71));
+END $$;
+
 SELECT 'all rules hold' AS result;

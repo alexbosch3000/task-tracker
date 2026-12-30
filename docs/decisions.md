@@ -27,13 +27,17 @@ All those below were accepted on 2026-12-30.
 | 20 | Only the creator of a task approves the changes that go to a tool | Decision of the product owner, for now. `decided_by` is stored, so that another approver stays possible | Delegated approver |
 | 21 | Synchronisation every 5 min for To Do and Jira, every 15 min for Planner | Decision of the product owner. Set in the configuration | |
 | 22 | PostgreSQL also on the NAS, although the services of `tools` use SQLite there | Same code and migrations as the professional instance, and the database itself refuses overlapping sessions. Cost: a second container, and a dump to schedule | SQLite, as in `family-hub` |
+| 23 | The entry rules of `domain-rules.md` and `text-entry.md`: late commands, merged sessions, ranges, nearest date, ambiguous labels, key only at the start of a title | Decision of the product owner | |
+| 24 | Instants are stored to the millisecond. Only the display shortens them | A lost precision cannot be recovered, a display can change | Rounding to the minute at entry |
+| 25 | Planned dates and real dates are separate. The drift is computed | Decision of the product owner | One date that is overwritten when work starts |
+| 26 | One field for a title, a description or a planned date, whatever the origin. The tool owns it on a linked task: read-only | One screen for every task. The API lists the read-only fields | Separate local and external fields on the screen |
+| 27 | The description of a tool is copied as plain text and never sent back | One format to show, no HTML from outside. Sending plain text would erase the formatting | Keeping three formats |
 
 ## Assumptions to confirm
 
 | # | Assumption | Confirmed by |
 |---|---|---|
-| A4 | The new rules: late commands, merged sessions, range typed over a running task, nearest date, ambiguous labels, key only at the start of a title | You, by reading `domain-rules.md` and `text-entry.md` before step 1.2 |
 | A6 | The repository stays private. Cost: a registry login on the NAS, and no CodeQL, secret scanning or signed provenance without a paid plan. Public, as `tools`, removes these costs and shows the code | You, before step 0.1 |
-| A7 | The NAS has an x86_64 processor (the images of `tools` need one) and about 1 GB of free memory | You, before step 0.4 |
+| A7 | The NAS has an x86_64 processor (the images of `tools` need one) and about 1 GB of free RAM: 512 MB for the application, 256 MB for PostgreSQL, and a margin. Disk space is not a concern: one simulated year takes 9 MB | You, before step 0.4 |
 
-A1, A2, A3 and A5 were settled on 2026-12-30: see decisions 19 to 22.
+A1 to A5 were settled on 2026-12-30: see decisions 19 to 23.

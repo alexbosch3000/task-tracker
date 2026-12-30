@@ -10,7 +10,7 @@ The client sends the text as typed. Only the backend reads it. The reference tim
 | Key | `ABC-123` | 2 or more capitals or digits, the first one a capital, a hyphen, a number. Only as the first word of the title, or in an address |
 | Address | `https://...` | Kept as the link. A Jira key inside is read |
 | Start | `@9h15`, `@9:15`, `@9h` | Today at that time |
-| Range | `@9h-10h30` | A session that is over |
+| Range | `@9h-10h30` | Past: a session that is over. To come: planned start and planned end. Now inside it: started, with a planned end |
 | Day | `@hier 14h`, `@demain 9h`, `@28/12 9h15-10h` | Before the time |
 | Ago | `@-20` | 20 minutes ago |
 | End | `fin 10h30` | Only when a task is edited |
@@ -23,6 +23,7 @@ A time alone (`9h15-10h`) needs no `@` when a task is edited.
 - Without a title: the key, else the label with a number if it is already used today ("Réunion 2"), else the host of the address.
 - `JJ/MM` without a year: the nearest date in time, past or future, within 6 months.
 - A time today that is still to come plans the task.
+- A typed time has no seconds: `@9h15` is 09:15:00.000. A start by button keeps the exact instant.
 - `end` before `start` on a range: `to-review`, `ends-before-start`. A range is never read as going over midnight.
 - An impossible time (`@25h`, `@45/12 9h`): `to-review`, `unreadable-date`. The text is kept.
 - The same key, or the same title without a key, as a task that is open or was closed today: that task goes on, no new one is made. Not if a time is typed.
@@ -41,6 +42,8 @@ Reference time: Wednesday 2026-12-30, 09:00, Europe/Paris. Existing labels: Réu
 | `Atelier @28/12 9h15-10h` | Atelier | | | 28 Dec 09:15 to 10:00 |
 | `Atelier @04/01 9h` | Atelier | | | planned 4 Jan 2027 09:00 |
 | `Revue @14h` | Revue | | | planned 30 Dec 14:00 |
+| `Atelier @14h-15h30` | Atelier | | | planned 30 Dec 14:00 to 15:30 |
+| `Astreinte @8h30-10h` | Astreinte | | | running since 08:30, planned end 10:00 |
 | `#reu` | Réunion | | Réunion | |
 | `Budget #finops` | Budget | | finops (created) | |
 | `Point #re` | Point | | re (created) | |
