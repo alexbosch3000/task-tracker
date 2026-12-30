@@ -7,8 +7,8 @@ The client sends the text as typed. Only the backend reads it. The reference tim
 | Part | Form | Meaning |
 |---|---|---|
 | Label | `#word` | Finds a label without accents or case. A beginning is enough if only one label matches. Else a new label is created |
-| Key | `ABC-123` | 2 or more capitals or digits, the first one a capital, a hyphen, a number. Only as the first word of the title, or in an address |
-| Address | `https://...` | Kept as the link. A Jira key inside is read |
+| Key | `ABC-123`, or a form declared by a connector | For `ABC-123`: 2 or more capitals or digits, the first one a capital, a hyphen, a number. Only as the first word of the title, or in an address |
+| Address | `https://...` | Kept as the link. Each connector reads the key in the links of its own tool. Before lot 2: only `/browse/ABC-123` |
 | Start | `@9h15`, `@9:15`, `@9h` | Today at that time |
 | Range | `@9h-10h30` | Past: a session that is over. To come: planned start and planned end. Now inside it: started, with a planned end |
 | Day | `@hier 14h`, `@demain 9h`, `@28/12 9h15-10h` | Before the time |

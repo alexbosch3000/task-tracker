@@ -78,10 +78,10 @@ END $$;
 -- 7. One synchronisation cycle, with the statements that the backend will run
 INSERT INTO sync_source (id, provider_account_id, external_ref, name) VALUES (uid(51), uid(50), 'assignee = currentUser()', 'Mine'), (uid(52), uid(50), 'project = X', 'Other');
 INSERT INTO task (id, user_id, title) VALUES (uid(70), uid(1), 'x'), (uid(71), uid(1), 'x'), (uid(72), uid(1), 'x');
-INSERT INTO external_task (task_id, provider_account_id, sync_source_id, external_id, title, status, status_group, external_version, synced_at) VALUES
-    (uid(70), uid(50), uid(51), 'e1', 'Same',    'Open', 'open', 'v1', now() - interval '1 h'),
-    (uid(71), uid(50), uid(51), 'e2', 'Deleted', 'Open', 'open', 'v1', now() - interval '1 h'),
-    (uid(72), uid(50), uid(52), 'e3', 'Other source', 'Open', 'open', 'v1', now() - interval '1 h');
+INSERT INTO external_task (task_id, provider_account_id, sync_source_id, external_id, external_key, title, status, status_group, external_version, synced_at) VALUES
+    (uid(70), uid(50), uid(51), 'e1', 'e1', 'Same',    'Open', 'open', 'v1', now() - interval '1 h'),
+    (uid(71), uid(50), uid(51), 'e2', 'e2', 'Deleted', 'Open', 'open', 'v1', now() - interval '1 h'),
+    (uid(72), uid(50), uid(52), 'e3', 'e3', 'Other source', 'Open', 'open', 'v1', now() - interval '1 h');
 CREATE FUNCTION seen(p_id text, p_title text, p_version text) RETURNS void LANGUAGE sql AS $$
     UPDATE external_task SET title = p_title, external_version = p_version, missing_since = NULL, synced_at = now()
     WHERE provider_account_id = uid(50) AND external_id = p_id $$;
@@ -97,7 +97,7 @@ SELECT seen('e2', 'Back', 'v3');
 DO $$ BEGIN ASSERT (SELECT missing_since IS NULL FROM external_task WHERE external_id = 'e2'), 'found again'; END $$;
 
 -- 8. ABC-9 was typed offline as task 80 and exists already as task 70: sessions move, the alias leads later commands
-INSERT INTO task (id, user_id, title, requested_key) VALUES (uid(80), uid(1), 'ABC-9', 'ABC-9');
+INSERT INTO task (id, user_id, title, key) VALUES (uid(80), uid(1), 'ABC-9', 'ABC-9');
 INSERT INTO work_session VALUES (uid(81), uid(80), '2026-12-29 16:00', '2026-12-29 16:20', NULL);
 BEGIN;
 UPDATE work_session SET task_id = uid(70) WHERE task_id = uid(80);
@@ -146,8 +146,8 @@ DO $$ DECLARE v task_overview; BEGIN
     ASSERT (SELECT end_drift = '2 days' FROM task_metrics WHERE task_id = uid(105)), 'summer time starts in between';
 
     -- A linked task: title, description and due date come from the tool. The tool has no start date, so the local one stays
-    INSERT INTO external_task (task_id, provider_account_id, external_id, title, description, due_at, status, status_group)
-        VALUES (uid(100), uid(50), '10011', 'Titre Jira', 'Texte Jira', '2026-12-28 00:00', 'Open', 'open');
+    INSERT INTO external_task (task_id, provider_account_id, external_id, external_key, title, description, due_at, status, status_group)
+        VALUES (uid(100), uid(50), '10011', 'ABC-124', 'Titre Jira', 'Texte Jira', '2026-12-28 00:00', 'Open', 'open');
     UPDATE task SET description = 'local' WHERE id IN (uid(100), uid(101));
     SELECT * INTO v FROM task_overview WHERE id = uid(100);
     ASSERT v.title = 'Titre Jira' AND v.description = 'Texte Jira' AND v.planned_end_day_only AND v.end_drift = '1 day', v::text;
@@ -162,6 +162,26 @@ DO $$ DECLARE v task_overview; BEGIN
     -- A start date to come in the tool makes the task planned
     UPDATE external_task SET start_at = now() + interval '3 days' WHERE task_id = uid(71);
     ASSERT (SELECT work_state = 'planned' FROM task_overview WHERE id = uid(71));
+END $$;
+
+-- 13. One key field for every tool, and an open list of tools
+INSERT INTO provider_account (id, user_id, provider, account_name) VALUES
+    (uid(53), uid(1), 'todo', 'demo'), (uid(54), uid(1), 'planner', 'demo'), (uid(55), uid(1), 'future-tool', 'demo');  -- no migration for a new tool
+SELECT refused($q$ INSERT INTO provider_account (id, user_id, provider, account_name) VALUES (uid(56), uid(1), 'Bad Name', 'demo') $q$, '23514');
+INSERT INTO task (id, user_id, title, key, url) VALUES
+    (uid(120), uid(1), 'Local', 'ABC-200', NULL), (uid(121), uid(1), 'x', NULL, NULL), (uid(122), uid(1), 'x', NULL, 'https://planner.example/typed'), (uid(123), uid(1), 'x', NULL, NULL);
+INSERT INTO external_task (task_id, provider_account_id, external_id, external_key, title, url, status, status_group) VALUES
+    (uid(121), uid(53), 'AAMk-long-id', 'AAMk-long-id', 'To Do',   NULL, 'notStarted', 'open'),
+    (uid(122), uid(54), 'xqQg5FS2',     'xqQg5FS2',     'Planner', NULL, '0',          'open'),
+    (uid(123), uid(55), '42',           'repo#42',      'Future',  'https://tool.example/42', 'open', 'open');
+SELECT refused($q$ UPDATE external_task SET external_key = NULL WHERE task_id = uid(121) $q$, '23502');  -- a linked task always has a key
+DO $$ BEGIN
+    ASSERT (SELECT string_agg(coalesce(provider, 'local') || '=' || key, ' ' ORDER BY id) FROM task_overview WHERE id BETWEEN uid(120) AND uid(123))
+         = 'local=ABC-200 todo=AAMk-long-id planner=xqQg5FS2 future-tool=repo#42';
+    ASSERT (SELECT url = 'https://planner.example/typed' FROM task_overview WHERE id = uid(122)), 'the tool gives no link: the pasted one stays';
+    -- The key changes in the tool (a Jira issue moved to another project): same task, same sessions
+    UPDATE external_task SET external_key = 'XYZ-9' WHERE provider_account_id = uid(50) AND external_id = '10010';
+    ASSERT (SELECT key = 'XYZ-9' AND work_time = '60 min' FROM task_overview WHERE id = uid(10));
 END $$;
 
 SELECT 'all rules hold' AS result;

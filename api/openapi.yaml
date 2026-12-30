@@ -88,10 +88,12 @@ paths:
                   serverTime: '2026-12-30T09:41:00+01:00'
                   toReviewCount: 0
                   labels: [{ id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c3001, name: pilotage }]
+                  providers: []
                   sources: []
                   tasks:
                     - id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c2001
                       title: Incident prod
+                      key: ABC-123
                       workState: running
                       labels: [pilotage]
                       runningSince: '2026-12-30T09:40:00+01:00'
@@ -153,7 +155,7 @@ paths:
       summary: Search the tasks, old ones included
       x-lot: 1
       parameters:
-        - { name: q, in: query, schema: { type: string, minLength: 2 }, description: Text of the title or external key }
+        - { name: q, in: query, schema: { type: string, minLength: 2 }, description: 'Text of the title, or key, of any tool' }
         - { name: label, in: query, schema: { type: string, format: uuid } }
         - { name: workState, in: query, schema: { $ref: '#/components/schemas/WorkState' } }
         - { name: cursor, in: query, schema: { type: string }, description: Value of `nextCursor` }
@@ -588,6 +590,8 @@ components:
           properties:
             type: { const: update-task }
             title: { type: string, minLength: 1, maxLength: 500 }
+            key: { type: [string, 'null'], minLength: 1, maxLength: 500 }
+            url: { type: [string, 'null'], format: uri, maxLength: 2000 }
             description: { type: [string, 'null'], maxLength: 10000 }
             note: { type: [string, 'null'], maxLength: 2000 }
             plannedStart: { oneOf: [{ $ref: '#/components/schemas/PlannedDate' }, { type: 'null' }] }
@@ -660,13 +664,21 @@ components:
     Task:
       type: object
       description: |
-        `title`, `plannedStart`, `plannedEnd` and `description` are the same fields for a local task and for a linked one.
+        `key`, `url`, `title`, `description`, `plannedStart` and `plannedEnd` are the same fields for a local task and for a
+        linked one, and for every tool.
         If the task is linked, those listed in `external.ownedFields` carry the value of the tool and are read-only.
         Planned dates and real dates (`firstStartAt`, `closedAt`, sessions) are always separate.
       required: [id, title, workState, labels, closedWorkSeconds, interruptions]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
+        key:
+          type: string
+          description: |
+            Reference of the task in an external tool. The key of the tool if it has one (`ABC-123`), else its identifier.
+            On a local task: as typed. It then waits for a tool that knows it.
+          examples: [ABC-123]
+        url: { type: string, format: uri, description: 'Link given by the tool, else the one that the user pasted' }
         note: { type: string, description: 'Personal, never sent to a tool. Editable on every task' }
         workState: { $ref: '#/components/schemas/WorkState' }
         labels: { type: array, items: { type: string }, description: Local labels }
@@ -703,25 +715,24 @@ components:
       required: [provider, status, statusGroup, ownedFields, syncedAt, missing]
       properties:
         provider: { $ref: '#/components/schemas/Provider' }
-        key: { type: string }
-        url: { type: string, format: uri }
         status: { type: string, description: As the tool names it }
         statusGroup: { type: string, enum: [open, done, cancelled] }
         ownedFields:
           type: array
-          items: { type: string, enum: [title, description, plannedStart, plannedEnd] }
-          description: Fields of the task whose value comes from the tool. Always title and description, and a planned date if the tool has one
+          items: { type: string, enum: [key, url, title, description, plannedStart, plannedEnd] }
+          description: Fields of the task whose value comes from the tool. Always key, title and description. The link and the planned dates if the tool has them
         labels: { type: array, items: { type: string } }
         syncedAt: { type: string, format: date-time }
         missing: { type: boolean, description: No longer found in the tool. The sessions are kept }
     Label: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
     State:
       type: object
-      required: [serverTime, tasks, labels, sources, toReviewCount]
+      required: [serverTime, tasks, labels, providers, sources, toReviewCount]
       properties:
         serverTime: { type: string, format: date-time }
         tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
         labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
+        providers: { type: array, items: { $ref: '#/components/schemas/ProviderInfo' }, description: Tools enabled on this instance. Empty before lot 2 }
         sources: { type: array, items: { $ref: '#/components/schemas/Source' }, description: Empty before lot 2 }
         toReviewCount: { type: integer, minimum: 0 }
 
@@ -781,7 +792,15 @@ components:
         labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
 
     # --- Providers
-    Provider: { type: string, enum: [todo, planner, jira] }
+    Provider: { type: string, pattern: '^[a-z][a-z0-9-]*$', examples: [todo, planner, jira], description: 'Open list: see `State.providers`' }
+    ProviderInfo:
+      type: object
+      description: What a client needs to show the tasks of a tool, a new one included, without an update of the client
+      required: [id, name, readableKeys]
+      properties:
+        id: { $ref: '#/components/schemas/Provider' }
+        name: { type: string, examples: [Microsoft To Do] }
+        readableKeys: { type: boolean, description: 'False if the keys are long technical identifiers. The client then shows the name of the tool in place of the key' }
     SourceChoice:
       type: object
       required: [externalRef, name]

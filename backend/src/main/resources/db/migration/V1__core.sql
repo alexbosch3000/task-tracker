@@ -32,6 +32,9 @@ CREATE TABLE task (
     user_id          uuid        NOT NULL REFERENCES app_user,
     title            text        NOT NULL CHECK (btrim(title) <> ''),
     description      text,                             -- plain text
+    -- Reference in an external tool, as typed or read in a pasted link. The same two fields for every tool.
+    key              text CHECK (key <> ''),
+    url              text,
     note             text,                             -- always local, never sent to an external tool
     status           text        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
     -- The plan. "day only": the user gave a day without a time, stored as the start of that day.
@@ -45,6 +48,7 @@ CREATE TABLE task (
     CHECK ((status = 'open') = (closed_at IS NULL))
 );
 CREATE INDEX task_open_idx   ON task (user_id) WHERE status = 'open';
+CREATE INDEX task_key_idx    ON task (user_id, key) WHERE key IS NOT NULL;
 CREATE INDEX task_closed_idx ON task (user_id, closed_at) WHERE status <> 'open';
 
 CREATE TABLE work_session (

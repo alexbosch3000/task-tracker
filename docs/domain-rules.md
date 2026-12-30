@@ -50,17 +50,38 @@ One field for the user, whatever the origin of the task:
 |---|---|---|
 | Title, description | Typed by the user, editable | From the tool, read-only, even if the tool leaves the description empty |
 | Planned start, planned end | Typed by the user, editable | From the tool and read-only if the tool has the date, else typed by the user |
+| Key | Typed, editable | From the tool, read-only |
+| Link | Pasted, editable | From the tool and read-only if the tool gives one, else pasted by the user |
 | Note | Personal, editable | Same. Never sent |
 | Work state, sessions, local labels | Belong to the user | Same |
-| Key, link, external status, labels of the tool | none | From the tool, read-only |
+| External status, labels of the tool | none | From the tool, read-only |
 
 - The interface shows a lock and the name of the tool beside each field listed in `external.ownedFields`.
 - A value typed for such a field is not lost: it is added to the note, warning `kept-as-note`. With `access: approval` the interface offers a proposal instead (lot 5).
 - A local task that becomes linked: its own title and description go to the note if they differ from those of the tool.
+
+### Identification, the same for every tool
+
+| Data | Role | Jira | Planner | To Do | A future tool |
+|---|---|---|---|---|---|
+| `external_id` | Technical identity. The only one used to match a task. Never shown | issue id | task id | task id | its id |
+| `key` | Reference that is shown, typed and searched. Always filled | `ABC-123` | task id | task id | its own key, else its id |
+| `url` | Opens the task | yes | if a link was pasted | if a link was pasted | if the tool has one |
+
+- No rule of the domain names a tool. Each connector declares: its identifier and name, whether its keys are readable, which typed texts and links it recognises, and what it can write.
+- A key can change (a Jira issue that moves to another project). The next read updates it. The task and its sessions stay the same, since the match uses `external_id`.
+- If the keys of a tool are not readable, the interface shows the name of the tool and the link in place of the key.
+- Typed or pasted reference: each enabled connector says if it recognises it. The first account, in the order of the configuration, that has the task is linked.
+- A key that no tool knows: the task stays local and keeps its key. It is tried again at each full read, and when a tool is added.
+- Keys are compared exactly, capitals included: the identifiers of Planner are case-sensitive.
+- To add a tool: one connector and its declaration. No migration, no change of the contract, no new version of the clients.
+
+### Life of a linked task
+
 - "Finish" closes the user's work. It never changes the external status.
 - A task missing in the tool keeps its sessions.
 - A change for the tool is approved or rejected by the user who created the task, and by nobody else.
-- An issue that leaves the followed Jira query is read once by its key before it can be marked as missing.
+- A task that leaves a followed source (a query, a list, a plan) is read once by its `external_id` before it can be marked as missing.
 
 ## 3. Figures
 

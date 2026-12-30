@@ -86,7 +86,7 @@ flowchart LR
 | `command` | Ordering, duplicates, outcomes | `domain` |
 | `task` | State, search, detail | `domain` |
 | `report` | Reports | `domain` |
-| `provider` | Port `TaskProvider`, synchronisation, one package per tool | `domain`, `command` |
+| `provider` | Port `TaskProvider`, synchronisation, one package per tool. The rest of the code never names a tool | `domain`, `command` |
 | `approval` | Outbound changes, lot 5 | `provider` |
 | `admin` | Configuration, secrets, jobs, import | all, through their public interface |
 | `platform` | Security, encryption, observability | nothing |

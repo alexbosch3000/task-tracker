@@ -58,7 +58,7 @@ The delta calls are not used: they exist only in `/beta`.
 |---|---|---|---|
 | Changed issues, every 5 min | `POST /rest/api/3/search/jql` | `read:jira-work` | path checked, scope to confirm |
 | Full read, once a day | same call, without the date | `read:jira-work` | same |
-| An issue typed by its key | `GET /rest/api/3/issue/{key}?fields=...` | `read:jira-work` | path checked, scope to confirm |
+| An issue by its key (typed) or its `id` | `GET /rest/api/3/issue/{idOrKey}?fields=...` | `read:jira-work` | path checked, scope to confirm |
 
 ```json
 {
@@ -69,7 +69,7 @@ The delta calls are not used: they exist only in `/beta`.
 ```
 
 - `15m` is the 5 min interval plus a 10 min overlap: the search index can be late. After a longer stop, the window is the time since the last success plus 10 min.
-- An issue that is done or given to someone else leaves this result. The backend then reads it once by its key, to learn its last status.
+- An issue that is done or given to someone else leaves this result. The backend then reads it once by its `id`, to learn its last status.
 - Follow `nextPageToken` until it is absent.
 
 ## 3. Mapping
@@ -77,7 +77,8 @@ The delta calls are not used: they exist only in `/beta`.
 | `external_task` | To Do | Planner | Jira |
 |---|---|---|---|
 | `external_id` | `id` | `id` | `id` |
-| `external_key` | none | none | `key` |
+| `external_key` | `id` | `id` | `key` |
+| `url` | none | none | site address + `/browse/` + `key` |
 | `title` | `title` | `title` | `fields.summary` |
 | `status` | `status` | from `percentComplete` | `fields.status.name` |
 | `status_group` = done | `completed` | `percentComplete` = 100 | status category `done` |
@@ -89,6 +90,7 @@ The delta calls are not used: they exist only in `/beta`.
 | `external_version` | `@odata.etag` | `@odata.etag` | `fields.updated` |
 
 - Descriptions come in three formats: text or HTML (To Do), text (Planner), Atlassian Document Format (Jira). All are converted to plain text, 10,000 characters at most. No HTML from a tool is ever displayed. The link opens the original.
+- Readable keys: Jira only. For To Do and Planner the user pastes the link of the task: the form of these links, and whether they hold the `id`, is to confirm on a real account.
 - `start_at` and `due_at` are read as days, not times. To confirm for Planner on a real account.
 - By default the `id` of a To Do task changes when it moves to another list (vendor documentation). Ask for immutable identifiers with the header `Prefer: IdType="ImmutableId"`. To confirm on a real account.
 

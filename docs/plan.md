@@ -184,15 +184,18 @@ Done when: no open defect of the week loses or falsifies time.
 ## Lot 2 - Microsoft To Do (personal)
 
 - 2.0 Move `V2__providers.sql` to `migration/`. Check it on a copy of the real database.
-- 2.1 Port `TaskProvider`, a fake provider, and contract tests that every connector must pass.
+- 2.1 Port `TaskProvider` and its declaration (`domain-rules.md`, section 2), a fake provider, and contract tests that every connector must pass.
+  An `ArchUnit` rule: no tool is named outside its own package.
 - 2.2 OAuth: authorization, callback, encrypted tokens, refresh under a row lock.
 - 2.3 Synchronisation engine: due sources, ShedLock, back-off, full read and "missing" rule, freshness.
 - 2.4 To Do connector, read-only (`Tasks.Read`), tested with WireMock on recorded answers without personal data.
-- 2.5 Typed keys and `task_alias`: a task created offline that already exists.
+- 2.5 Typed keys, pasted links and `task_alias`, for every tool: a task created offline that already exists.
+  A wrong link can be undone. The command for it is specified at the start of this step.
 - 2.6 PWA: connect, choose the lists, freshness, external status beside the work status.
 - 2.7 Real account: close every "to confirm" of `external-apis.md` for To Do. Do immutable identifiers keep the id of a task that moves to another list?
 
-Done when: the token held by the application is refused by Microsoft for a write; one day of real use shows no wrong "missing" mark.
+Done when: the token held by the application is refused by Microsoft for a write; one day of real use shows no wrong "missing" mark; the fake provider was added
+without a migration, a change of the contract or a change of the PWA.
 
 ## Lot 3 - Windows
 
@@ -216,7 +219,7 @@ or you use Claude Code locally on Windows for this lot.
 
 - 5.0 Written agreement of the company on where the data is stored, descriptions of issues included. Nothing starts without it.
 - 5.1 Second instance, own database, own keys, same image. Its host is chosen here. On Kubernetes: Kustomize, one replica, `maxSurge: 1`.
-- 5.2 Jira connector. Incremental read with a 10 min overlap, single read by key when an issue leaves the query.
+- 5.2 Jira connector. Incremental read with a 10 min overlap, single read by `id` when an issue leaves the query.
 - 5.3 Planner connector.
 - 5.4 Move `V3__outbound_changes.sql`. Approvals: propose, decide, send, stale, failed. Only the creator of the task decides.
 - 5.5 Time sent to Jira, approved once a day.

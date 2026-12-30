@@ -1,13 +1,14 @@
 -- Lot 2: read-only link to external tools (To Do first, then Jira and Planner).
 -- A task without a row in external_task is a local task. There is no "local" provider row.
 -- Which providers are enabled, and their access mode, is in instance_config.
+-- The list of tools is open: it lives in the code, one connector per tool. A new tool needs no migration.
 
 CREATE TABLE provider_account (
     id             uuid        PRIMARY KEY,
     user_id        uuid        NOT NULL REFERENCES app_user,
-    provider       text        NOT NULL CHECK (provider IN ('todo', 'planner', 'jira')),
+    provider       text        NOT NULL CHECK (provider ~ '^[a-z][a-z0-9-]*$'), -- todo, planner, jira...
     account_name   text        NOT NULL,               -- shown to the user
-    base_url       text,                               -- Jira site
+    base_url       text,                               -- for a tool with one address per site
     UNIQUE (user_id, provider, account_name)
 );
 
@@ -42,8 +43,8 @@ CREATE TABLE external_task (
     task_id             uuid        PRIMARY KEY REFERENCES task, -- at most one external tool per task
     provider_account_id uuid        NOT NULL REFERENCES provider_account,
     sync_source_id      uuid        REFERENCES sync_source ON DELETE SET NULL, -- NULL: read alone, from a typed key
-    external_id         text        NOT NULL,          -- technical identifier
-    external_key        text,                          -- shown to the user, for example ABC-123
+    external_id         text        NOT NULL,          -- technical identity: never changes, the only one used to match
+    external_key        text        NOT NULL CHECK (external_key <> ''), -- the tool's own key (ABC-123), else external_id. Can change
     url                 text,
     title               text        NOT NULL,
     status              text        NOT NULL,          -- as the tool names it
@@ -60,10 +61,9 @@ CREATE TABLE external_task (
 );
 
 CREATE INDEX external_task_source_idx ON external_task (sync_source_id);
+CREATE INDEX external_task_key_idx    ON external_task (provider_account_id, external_key);
 
--- A key typed by the user (ABC-123) that no external task matches yet. Entry never waits for the tool.
-ALTER TABLE task ADD COLUMN requested_key text;
-CREATE INDEX task_requested_key_idx ON task (requested_key) WHERE requested_key IS NOT NULL;
+-- A task with a key and no row in external_task waits for a tool that knows this key. Entry never waits.
 
 -- A task created offline can turn out to be a task that already exists. Its later commands still name
 -- the identifier made on the device: this table leads them to the right task.
@@ -73,13 +73,15 @@ CREATE TABLE task_alias (
     CHECK (alias_id <> task_id)
 );
 
--- What the clients read: one field for a title, a description or a planned date, whatever its origin.
--- The tool owns the title and the description of a linked task, and a planned date only if it has one.
+-- What the clients read: one field for a key, a title, a description or a planned date, whatever its origin.
+-- The tool owns the key, the title and the description of a linked task, and the link and a planned date only if it has one.
 CREATE VIEW task_overview AS
 SELECT t.id, t.user_id,
        coalesce(e.title, t.title)                              AS title,
        CASE WHEN e.task_id IS NULL THEN t.description ELSE e.description END AS description,
-       e.external_key, e.url, e.status                         AS external_status,
+       coalesce(e.external_key, t.key)                         AS key,
+       coalesce(e.url, t.url)                                  AS url,
+       a.provider, e.status                                    AS external_status,
        CASE WHEN m.state NOT IN ('planned', 'todo') THEN m.state
             WHEN p.start_at > now() THEN 'planned' ELSE 'todo' END AS work_state,
        coalesce(e.status_group, t.status)                      AS resolution,  -- used by "resolved" and "cancelled" KPIs
@@ -96,6 +98,7 @@ FROM task t
 JOIN app_user u ON u.id = t.user_id
 JOIN task_metrics m ON m.task_id = t.id
 LEFT JOIN external_task e ON e.task_id = t.id
+LEFT JOIN provider_account a ON a.id = e.provider_account_id
 CROSS JOIN LATERAL (
     SELECT coalesce(e.start_at, t.planned_start_at) AS start_at, e.start_at IS NOT NULL OR t.planned_start_day_only AS start_day_only,
            coalesce(e.due_at, t.planned_end_at)     AS end_at,   e.due_at IS NOT NULL OR t.planned_end_day_only     AS end_day_only

@@ -32,6 +32,7 @@ All those below were accepted on 2026-12-30.
 | 25 | Planned dates and real dates are separate. The drift is computed | Decision of the product owner | One date that is overwritten when work starts |
 | 26 | One field for a title, a description or a planned date, whatever the origin. The tool owns it on a linked task: read-only | One screen for every task. The API lists the read-only fields | Separate local and external fields on the screen |
 | 27 | The description of a tool is copied as plain text and never sent back | One format to show, no HTML from outside. Sending plain text would erase the formatting | Keeping three formats |
+| 28 | Tools are handled in one way: same key, link and identity fields for all, and an open list of tools | Decision of the product owner. A new tool is one connector, without migration, new contract or new clients | A key for Jira only, a closed list of tools in the schema |
 
 ## Assumptions to confirm
 

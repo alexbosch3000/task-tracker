@@ -128,7 +128,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
   /secrets/{secretName}:
     parameters:
-      - { name: secretName, in: path, required: true, schema: { type: string, enum: [todo.client-secret, planner.client-secret, jira.client-secret] } }
+      - { name: secretName, in: path, required: true, schema: { type: string, pattern: '^[a-z][a-z0-9-]*\.client-secret$', examples: [todo.client-secret] }, description: 'One secret for each tool. 404 if the instance has no connector of that name' }
     put:
       tags: [Configuration]
       operationId: setSecret
@@ -144,6 +144,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /jobs:
     get:
@@ -320,12 +321,9 @@ components:
             adminEventDays: { type: integer, minimum: 30, default: 730 }
         providers:
           type: object
-          additionalProperties: false
-          required: [todo, planner, jira]
-          properties:
-            todo: { $ref: '#/components/schemas/ProviderConfiguration' }
-            planner: { $ref: '#/components/schemas/ProviderConfiguration' }
-            jira: { $ref: '#/components/schemas/ProviderConfiguration' }
+          description: One entry for each tool, by its identifier. A tool that is absent is disabled. An identifier without a connector is refused
+          propertyNames: { pattern: '^[a-z][a-z0-9-]*$' }
+          additionalProperties: { $ref: '#/components/schemas/ProviderConfiguration' }
     ProviderConfiguration:
       type: object
       additionalProperties: false
@@ -335,7 +333,7 @@ components:
         access: { type: string, enum: [read-only, approval], default: read-only }
         clientId: { type: string }
         intervalMinutes: { type: integer, minimum: 1, maximum: 1440 }
-        cancelledStatuses: { type: array, items: { type: string }, description: 'Jira only: status names that count as cancelled' }
+        cancelledStatuses: { type: array, items: { type: string }, description: 'Status names that count as cancelled, for a tool with named statuses such as Jira' }
       if: { properties: { enabled: { const: true } } }
       then: { required: [clientId], properties: { clientId: {} } }
     Difference:
@@ -368,7 +366,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         userId: { type: string, format: uuid }
-        provider: { type: string, enum: [todo, planner, jira] }
+        provider: { type: string, examples: [todo, planner, jira] }
         name: { type: string }
         paused: { type: boolean }
         failures: { type: integer, minimum: 0 }
