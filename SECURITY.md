@@ -1,0 +1,32 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Do not open a public issue. Report it privately through **Security → Report a vulnerability** on the GitHub repository page. Include the affected part, the steps to reproduce and the impact.
+
+You will get an acknowledgement within 7 days.
+
+## Supported versions
+
+Only the latest commit on `main`, and the images built from it, receive fixes.
+
+## How the repository is secured
+
+| Control | Tool |
+|---|---|
+| Static analysis (code and workflows) | CodeQL, `.github/workflows/codeql.yml` |
+| Vulnerable dependencies in pull requests | Dependency review, `.github/workflows/dependency-review.yml` |
+| Known vulnerabilities in dependencies | `make audit`, part of `make ci` |
+| Dependency, action and image updates | Dependabot, `.github/dependabot.yml` |
+
+- Actions are pinned to a full commit SHA, images to a digest.
+- `GITHUB_TOKEN` is read-only by default. A write permission is granted per job, only where it is needed.
+
+## Repository settings
+
+These settings are not files. The owner sets them once in GitHub.
+
+| Setting | Value |
+|---|---|
+| Settings → Code security | Dependency graph, Dependabot alerts and security updates, secret scanning, push protection and private vulnerability reporting enabled |
+| Settings → Rules → `main` | Require a pull request, block force pushes, require the checks `ci`, `dependency-review` and `CodeQL` (exact names) |

@@ -15,9 +15,10 @@ Status: specification approved, no application code yet. Start with [docs/plan.m
 ## Check the specification
 
 ```bash
-scripts/check-contracts.sh
-PGHOST=localhost PGUSER=postgres PGPASSWORD=... scripts/test-db.sh
-node reference/claude-widget/logic.test.mjs reference/claude-widget/widget.js
+make ci     # everything that CI runs
+make help   # each target alone
+node reference/claude-widget/logic.test.mjs reference/claude-widget/widget.js   # prototype, not in CI
 ```
 
-Needs Node.js 22 or later and a PostgreSQL server. Checked on 2026-12-30 with PostgreSQL 16.16 and 18.6.
+Needs `make`, Docker with Compose, and Node.js 22.13 or later (CI uses the version of `.nvmrc`). PostgreSQL runs in a throwaway container.
+To use another PostgreSQL server: `PGHOST=localhost PGUSER=postgres PGPASSWORD=... scripts/test-db.sh`.

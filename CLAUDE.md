@@ -45,9 +45,12 @@ One user today, a second separate instance for professional use later.
 ## Commands
 
 ```bash
-scripts/check-contracts.sh   # both OpenAPI files and their examples
-scripts/test-db.sh           # all migrations and the rules of the model, needs a PostgreSQL server
+make ci     # what CI runs: install, lint, test, audit, build. Needs Docker and Node.js
+make lint   # both OpenAPI files and their examples
+make test   # all migrations and the rules of the model, on a throwaway PostgreSQL 18 in Docker
 ```
+
+In a cloud session the Docker daemon is stopped: start `dockerd` in the background first.
 
 Add the build and run commands here in step 0.3.
 
