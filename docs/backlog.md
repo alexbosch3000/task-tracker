@@ -11,3 +11,4 @@ Ideas that are not in the plan. One line each, with the reason. Nothing here is 
 - Start date of Jira issues, read from a custom field named in the configuration.
 - Reminder in the evening when a task still runs.
 - Import of the history of the Claude widget, if step 6.2 is delayed.
+- One invalid command makes `POST /commands` answer 400 for the whole batch: no command gets an outcome, and the queue of the device stays blocked. To decide before step 1.4.

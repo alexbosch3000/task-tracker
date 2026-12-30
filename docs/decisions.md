@@ -35,6 +35,71 @@ All those below were accepted on 2026-12-30.
 | 28 | Tools are handled in one way: same key, link and identity fields for all, and an open list of tools | Decision of the product owner. A new tool is one connector, without migration, new contract or new clients | A key for Jira only, a closed list of tools in the schema |
 | 29 | The repository is public | Decision of the product owner. CodeQL, secret scanning and signed provenance are free, and the NAS downloads the image without a login. Nothing professional or personal is written in it | Private repository |
 | 30 | About 1 GB of RAM is made available on the NAS | Decision of the product owner. What has to stop, if anything, is decided from measures at step 0.4 | Buying memory, a smaller database engine |
+| 31 | Java types of the contract are written by hand and compared with it in tests. TypeScript types are generated. [Details](#decision-31-from-contract-to-code) | openapi-generator loses the fields of `create-task` without a warning. One mechanism for all Java types, no generator in the build | openapi-generator, openapi4j, a contract generated from the code, `Optional` for the fields of `update-task` |
+
+## Decision 31: from contract to code
+
+| Need | Choice |
+|---|---|
+| TypeScript types | `openapi-typescript` 7.13.0 with `--default-non-nullable=false`, for both contracts |
+| Java types | Records written by hand, `Command` is a sealed interface |
+| Is the application true to the contract? | `openapi-request-validator` 3.0.0 (the new name of `swagger-request-validator`), in tests only |
+| Did a type miss a field of the contract? | A test compares the components of each record, and those that are mandatory, with its schema |
+
+```java
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+public sealed interface Command {
+
+    @JsonTypeName("create-task")
+    record CreateTask(@NotNull UUID id, @NotNull @Min(1) Long sequence, @NotNull UUID taskId, @NotNull OffsetDateTime occurredAt,
+                      OffsetDateTime effectiveAt, @NotNull @Size(min = 1, max = 500) String text, @NotNull Boolean start,
+                      OtherRunningTasks otherRunningTasks) implements Command {
+        @JsonIgnore
+        @AssertTrue(message = "otherRunningTasks is required when start is true")   // the if/then of the contract
+        public boolean isOtherRunningTasksGiven() {
+            return !Boolean.TRUE.equals(start) || otherRunningTasks != null;
+        }
+    }
+
+    @JsonTypeName("update-task")   // undefined: absent, no change. of(null): erased by the user
+    record UpdateTask(/* the 5 common fields */ JsonNullable<@NotNull @Size(min = 1, max = 500) String> title,
+                      JsonNullable<@Size(min = 1, max = 500) String> key /* ... */) implements Command {}
+}
+```
+
+- No `@JsonSubTypes`: Jackson 3 finds the types of a sealed interface.
+- `JsonNullable` comes from `jackson-databind-nullable` 0.2.13. Spring Boot finds its module without a declaration.
+- A `switch` without `default` stops the build when a type is missing.
+
+### Settings that the backend needs
+
+| Setting | Without it |
+|---|---|
+| `DateTimeFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE` off | `occurredAt` is moved to UTC, and `@9h15` is read with the wrong offset |
+| `DeserializationFeature.ACCEPT_FLOAT_AS_INT` off | A sequence of 42.5 becomes 42 |
+| `MapperFeature.ALLOW_COERCION_OF_SCALARS` off | A sequence of `"42"` is accepted |
+| `spring.jackson.default-property-inclusion: non_null` | Absent fields are sent as `null`, which the contract refuses |
+| `type` of a problem set to `about:blank` when empty | Spring leaves it out, the contract requires it |
+| Validator: `validation.schema.additionalProperties` ignored | Every command is refused, because of `allOf` |
+| Validator: `validation.request.body.schema.discriminator.oneOf.no_match_found` ignored, and the same key for `response` | Every command is refused: defect of version 3.0.0. `oneOf` and `const` still check the type |
+
+### Why not the other tools
+
+- `openapi-generator` 7.29.0, generator `spring`, 7 sets of options. `CreateTask` never has `text`, `start` and `otherRunningTasks`: an `if/then` beside
+  `properties` hides them. The sealed types do not compile, since `const` changes the type of `getType()`. An equivalent notation in the contract
+  brings the fields back, but still does not compile: the contract does not have to change.
+- `openapi4j`: archived, OpenAPI 3.0 only. `Kappa`, its successor for 3.1, is the next one to try if the validator is abandoned.
+- `Optional`: an absent field is read as erased. A client that changes a title would erase the key, the note and the dates.
+- A contract generated from the code, as in `family-hub`: the contract comes first here.
+
+### Limits
+
+- TypeScript has no `if/then`: a `create-task` with `start: true` and no `otherRunningTasks` compiles. The server refuses it.
+- The application reads two wrong values as "absent", where the contract refuses them: `null` for `effectiveAt`, `""` for a planned date or a link.
+- A field that is in an answer but not in the contract is not refused by the validator. The comparison of the records finds it.
+- The proof used `MockMvc`: the whole application, without a network port.
+
+Proof: commit `13e3e70c7a`, folder `spike`, removed since. `git checkout 13e3e70c7a && spike/run.sh` runs it again. It needs Java 25, Maven and Node.js.
 
 ## Assumptions
 
