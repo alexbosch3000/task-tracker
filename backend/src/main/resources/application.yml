@@ -1,0 +1,65 @@
+# The 7 mandatory settings are environment variables, checked by RequiredSettings before anything else starts.
+# The others have a value that suits every instance.
+app:
+  admin-port: 8081   # /admin/v1 and /actuator. Never published to the clients
+
+server:
+  port: 8080         # /v1, /healthz and /readyz
+
+spring:
+  application:
+    name: task-tracker
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      # A database that stops must be seen by /readyz within seconds, not after the 30 s of the default value.
+      connection-timeout: 2000
+      validation-timeout: 1000
+      data-source-properties:
+        connectTimeout: 2
+        # A frozen database accepts the connection and never answers. This is also the longest time of a query.
+        socketTimeout: 5
+        # The detail of an error holds the refused row, so the title of the task: it would end in the logs.
+        logServerErrorDetail: false
+  flyway:
+    # Its own connection: a long migration must not be cut by socketTimeout.
+    url: ${DATABASE_URL}
+    user: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    # 1, 2, 4, 8 then 16 s: after a restart of the host, PostgreSQL can be ready later than the application.
+    connect-retries: 5
+  jackson:
+    # Decision 31 of docs/decisions.md says what goes wrong without each of these four lines.
+    default-property-inclusion: non_null
+    datatype.datetime.adjust-dates-to-context-time-zone: false
+    deserialization.accept-float-as-int: false
+    mapper.allow-coercion-of-scalars: false
+
+management:
+  endpoints:
+    web:
+      discovery.enabled: false
+      exposure:
+        include: health, info, prometheus
+  endpoint:
+    health:
+      probes.enabled: true
+      group:
+        liveness:
+          additional-path: server:/healthz
+        readiness:
+          include: readinessState, db
+          additional-path: server:/readyz
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  structured:
+    format:
+      console: ecs

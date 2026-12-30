@@ -1,0 +1,6 @@
+org.springframework.context.ApplicationContextInitializer=\
+io.github.alexbosch3000.tasktracker.platform.RequiredSettings
+
+org.springframework.boot.diagnostics.FailureAnalyzer=\
+io.github.alexbosch3000.tasktracker.platform.MissingSettingsAnalyzer,\
+io.github.alexbosch3000.tasktracker.platform.DatabaseUnreachableAnalyzer
