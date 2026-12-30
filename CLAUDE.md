@@ -1,0 +1,55 @@
+# Task tracker
+
+Personal time tracking. A central backend stores work sessions; several clients send commands to it; external tools (To Do, Jira, Planner) own their tasks.
+One user today, a second separate instance for professional use later.
+
+## Read first
+
+| Question | Source of truth |
+|---|---|
+| What to do now | `docs/plan.md`, one step at a time |
+| API | `api/openapi.yaml`, `api/openapi-admin.yaml` |
+| Data | `backend/src/main/resources/db/migration/`, later lots in `db/planned/` |
+| Business rules | `docs/domain-rules.md`, `docs/text-entry.md` |
+| Why it is so | `docs/decisions.md` |
+| Structure | `docs/architecture.md` |
+| External calls | `docs/external-apis.md` |
+
+`reference/claude-widget/` is a working prototype. Take its rules and its number of taps, not its code structure. Where it differs from `docs/`, `docs/` wins.
+
+## Rules that must not be broken
+
+1. Every change of a task or a session goes through a command. No other write path.
+2. No durable state outside PostgreSQL. Two instances can run at the same time, always.
+3. External tools prevail. Their fields are read-only here. Nothing is sent to them without a recorded approval.
+4. Entry is permissive: past and future times, unknown labels and parallel tasks are accepted. A command that cannot be applied goes to "to review", it is never dropped.
+5. KPIs are computed, never stored.
+6. No task title, token or secret in logs, metrics, traces or error messages.
+7. No Redis, Kafka or other component without a new decision in `docs/decisions.md`.
+8. A migration that was merged is never edited. Each migration works with the previous version of the code too.
+9. The contract changes before the code, in its own commit.
+10. No AI feature unless it is explicit, optional and off by default.
+
+## Way of working
+
+- One step of the plan per branch and pull request. Do not start the next one.
+- Write the failing test first for a business rule or a defect.
+- Unclear or contradictory? Stop and ask one precise question. Do not guess.
+- An idea outside the step goes to `docs/backlog.md`, not into the code.
+- Commit messages in English, imperative, with the reason when it is not obvious.
+- Code, comments and documentation in English. Texts shown to the user in French.
+- Simple hyphen only, no em dash or en dash.
+- Test data is invented. Never a company name, a real task title or a real account.
+
+## Commands
+
+```bash
+scripts/check-contracts.sh   # both OpenAPI files and their examples
+scripts/test-db.sh           # all migrations and the rules of the model, needs a PostgreSQL server
+```
+
+Add the build and run commands here in step 0.3.
+
+## Definition of done
+
+Tests prove each "Done when" line. CI is green. Documentation and contract match the code. The pull request says what was not tested.
