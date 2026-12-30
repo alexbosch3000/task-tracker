@@ -1,0 +1,26 @@
+# Weekly dependency updates. An ecosystem is added with its first file (maven in step 0.3, docker in step 0.4).
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
+    # PostgreSQL of `make test`.
+    directory: /backend/src/test
+    schedule:
+      interval: weekly
+    ignore:
+      # The major version is the one that runs on the NAS: change it on purpose, with a migration of the data.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']

@@ -52,7 +52,8 @@ Later lots are described with less detail on purpose. Detail them when the lot b
 - `make lint` runs `scripts/check-contracts.sh`. `make test` runs `scripts/test-db.sh` against `postgres:18` in Docker: an exception to the app
   contract, which asks for tests without an external service.
 - GitHub Actions as in `tools`: actions pinned by commit SHA, minimum `permissions`.
-- Dependabot for Maven, npm, Docker and Actions. CodeQL and dependency review, as in `tools`.
+- Dependabot for npm, Docker Compose and Actions. CodeQL and dependency review, as in `tools`. The entries for Java and for the `Dockerfile` come
+  with their first file, in steps 0.3 and 0.4: CodeQL fails on a language without code.
 - `SECURITY.md`, as in `tools`.
 - Settings that only you can change: secret scanning with push protection, private vulnerability reports, and a rule on `main`: a pull request and a green CI.
 - Pull request template with the "Done when" list.
@@ -77,6 +78,7 @@ Start from the choices of `apps/family-hub` in `tools`: same stack, same NAS.
 - `DATABASE_PASSWORD` and `MASTER_KEY` can be read from files, one value per file.
 - Fails at start with a clear message if one of the 7 settings is missing.
 - Spring Modulith test for the packages, and a rule: `domain` depends on neither Spring nor JDBC.
+- Add `java-kotlin` to the CodeQL matrix and a `maven` entry to `.github/dependabot.yml`.
 
 Done when: `make ci` passes; `/readyz` is down while the database is down, and comes back without a restart.
 
@@ -85,6 +87,7 @@ Follow `docs/installation.md` and `docs/deployment.md` of `tools`. Only the diff
 - Image for `linux/amd64`, not root, read-only file system. Tags `sha-<commit>` and `latest` on GHCR. The scan (Grype) fails on a high finding that has a fix.
   Signed provenance, as in `tools`. You make the package public after its first publication: the NAS then needs no registry login.
 - `deploy/nas/docker-compose.yml` and `.env.example`, in the style of `family-hub`: `PUID:PGID`, no capability, `no-new-privileges`, `mem_limit`, log rotation, `unless-stopped`.
+- Add the `Dockerfile` (`docker`) and the Compose file of the NAS (`docker-compose`) to `.github/dependabot.yml`.
 - Two services: `task-tracker` and `postgres:18`, pinned by digest. PostgreSQL publishes no port. Its data is mounted on `/var/lib/postgresql`: the path changed in version 18.
 - Folder `/volume1/docker/volumes/task-tracker`: `data`, `secrets`, `backups`. No secret in `.env`.
 - `HOST_PORT` 8085, since `tools` uses 8080 to 8084. The admin port is published on `127.0.0.1:8086` only: admin scripts run on the NAS, over SSH.
