@@ -45,14 +45,16 @@ One user today, a second separate instance for professional use later.
 ## Commands
 
 ```bash
-make ci     # what CI runs: install, lint, test, audit, build. Needs Docker and Node.js
-make lint   # both OpenAPI files and their examples
-make test   # all migrations and the rules of the model, on a throwaway PostgreSQL 18 in Docker
+make ci     # what CI runs: install, lint, test, audit, build. Needs Docker, Node.js and Java 25
+make lint   # both OpenAPI files and their examples, then Checkstyle
+make test   # test-db: all migrations and the rules of the model. test-backend: the Java tests. PostgreSQL 18 in Docker
+make build  # backend/target/task-tracker.jar
+make run    # the application on ports 8080 and 8081, with a PostgreSQL that is erased at the end
+
+backend/mvnw -f backend/pom.xml test -Dtest=ReadinessTest   # one test class
 ```
 
 In a cloud session the Docker daemon is stopped: start `dockerd` in the background first.
-
-Add the build and run commands here in step 0.3.
 
 ## Definition of done
 
