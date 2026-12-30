@@ -60,7 +60,8 @@ Done when: `make ci` passes on a PC and in CI; a deliberately broken contract ma
 
 ### 0.2 Contract to code: technical spike
 Goal: decide how Java and TypeScript follow `api/*.yaml`. The risk is OpenAPI 3.1 with `oneOf`, `discriminator`, `const` and `if/then`.
-- TypeScript: `openapi-typescript` is already proven on both contracts.
+- TypeScript: `openapi-typescript` is already proven on both contracts. Use `--default-non-nullable=false`: without it, a property with a default value
+  becomes mandatory in the requests.
 - Java: try `openapi-generator` (interfaces and models only). If the generated `Command` types are not clean sealed types, write them by hand,
   and check the running application against the contract in tests (`swagger-request-validator` or `openapi4j`; take the one that supports 3.1).
 
