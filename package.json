@@ -1,0 +1,11 @@
+{
+  "name": "task-tracker-checks",
+  "description": "Tools that check the specification. The applications have their own manifests",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.99.0"
+  }
+}

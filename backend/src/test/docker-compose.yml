@@ -1,0 +1,18 @@
+# Throwaway PostgreSQL for `make test`. No network and no password: only `docker compose exec` reaches it.
+services:
+  postgres:
+    image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    network_mode: none
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      PGUSER: postgres
+    tmpfs:
+      - /var/lib/postgresql
+    volumes:
+      - ../../..:/repo:ro
+    healthcheck:
+      # Over TCP: the temporary server that initializes the database only listens on the Unix socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1]
+      interval: 1s
+      timeout: 3s
+      retries: 60
