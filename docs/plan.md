@@ -244,11 +244,12 @@ or you use Claude Code locally on Windows for this lot.
 
 1. Merge this content into `main`.
 2. Install the Claude GitHub App on the repository, so that cloud sessions can read it.
-3. Environment of the cloud sessions: network access "Limited" with "Allow package managers", and this setup script:
+3. Environment of the cloud sessions: network access "Limited" with "Allow package managers", and these lines in the setup script:
    ```bash
-   apt-get update -qq && apt-get install -y -qq openjdk-25-jdk-headless
+   apt-get update -qq && apt-get install -y -qq openjdk-25-jdk-headless \
+     && echo 'JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64' >/etc/mavenrc
    ```
-   Java 21 is the version already installed there. For lot 4 also add the Android SDK, and allow `dl.google.com`.
+   Java 21 is the version already installed there, and `JAVA_HOME` points to it. Without `/etc/mavenrc`, Maven keeps using Java 21. For lot 4 also add the Android SDK, and allow `dl.google.com`.
 4. Cloud sessions cannot reach the NAS. They write the files and the commands, you run them there and paste the output.
 5. For each step, open a new session in Plan mode with the prompt below. Read the plan, then let it work.
 6. Read the pull request against its "Done when" list. Merge it yourself.
