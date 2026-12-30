@@ -1,0 +1,21 @@
+{"harness": "2.0", "platform": "android", 
+  "name": "Suivi des tâches",
+  "prompt": "Un widget Android pour saisir facilement les tâches et le temps que je mets à réaliser chaque tâche, avec le moins de clics possible. Saisir très vite le titre ou le numéro d'une tâche. Début saisi à la main (date passée possible) ou par un bouton. Une tâche urgente arrive: mettre en pause la première, dont le temps s'arrête, avec la date d'interruption enregistrée, et créer la seconde par son titre. La tâche 1 est interrompue, non terminée, la tâche 2 est en cours. Fin par un bouton ou saisie à la main. Une tâche peut être annulée. Tâches regroupées par labels: réunions, cérémonies agiles, réalisation, pilotage, acculturation, communication. Anticiper dans l'architecture: KPI plus tard (nombre d'interruptions, temps total avec ou sans interruptions, tâches résolues, tâches annulées, filtrés par label) et liens plus tard avec Jira, Microsoft To Do ou Planner, dont les identifiants servent de clés.",
+  "look": {
+    "level": 2,
+    "style": "Task stack",
+    "move": "plate",
+    "idea": "Which task runs, for how long, what waits",
+    "hero": "The running time of the current task",
+    "archetype": "tiles",
+    "palette": "white and ink",
+    "type": "Bold clock, SemiBold title, Medium rows"
+  },
+  "hosts": [],
+  "connector": null,
+  "input": { "action": "add", "hint": "Titre #label @9h15 ou @9h-10h30", "sample": "ABC-123 Préparer la démo #pilotage https://example.com/a-long-read", "share": true },
+  "updates": [
+    { "kind": "clock", "origin": "inferred", "every": "second" },
+    { "kind": "clock", "origin": "inferred", "every": 1440 }
+  ]
+}
