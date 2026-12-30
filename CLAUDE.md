@@ -14,6 +14,7 @@ One user today, a second separate instance for professional use later.
 | Why it is so | `docs/decisions.md` |
 | Structure | `docs/architecture.md` |
 | External calls | `docs/external-apis.md` |
+| Shared conventions, NAS, reference code | Public repository [`alexbosch3000/tools`](https://github.com/alexbosch3000/tools): `docs/development/app-contract.md`, `docs/installation.md`, `docs/deployment.md`, `apps/family-hub`. Where it differs from this repository, this one wins |
 
 `reference/claude-widget/` is a working prototype. Take its rules and its number of taps, not its code structure. Where it differs from `docs/`, `docs/` wins.
 
@@ -36,7 +37,7 @@ One user today, a second separate instance for professional use later.
 - Write the failing test first for a business rule or a defect.
 - Unclear or contradictory? Stop and ask one precise question. Do not guess.
 - An idea outside the step goes to `docs/backlog.md`, not into the code.
-- Commit messages in English, imperative, with the reason when it is not obvious.
+- Conventional Commits in English, with the reason when it is not obvious.
 - Code, comments and documentation in English. Texts shown to the user in French.
 - Simple hyphen only, no em dash or en dash.
 - Test data is invented. Never a company name, a real task title or a real account.

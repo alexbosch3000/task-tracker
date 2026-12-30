@@ -23,12 +23,17 @@ All those below were accepted on 2026-12-30.
 | 16 | PWA first, then Windows, then Android | One client covers PC and phone. The Claude widget covers Android meanwhile | Native clients first |
 | 17 | On Windows: a widget to see and act, Command Palette to type | A Windows widget made of Adaptive Cards documents buttons only, no text entry | A widget alone |
 | 18 | VPN access until lot 6 | Smallest exposure | Public address from the start |
+| 19 | The personal instance runs on the Synology NAS with Docker Compose, by the conventions of the `tools` repository | The NAS already runs those applications: one way to install, update and back up | Kubernetes on Raspberry Pi |
+| 20 | Only the creator of a task approves the changes that go to a tool | Decision of the product owner, for now. `decided_by` is stored, so that another approver stays possible | Delegated approver |
+| 21 | Synchronisation every 5 min for To Do and Jira, every 15 min for Planner | Decision of the product owner. Set in the configuration | |
 
 ## Assumptions to confirm
 
 | # | Assumption | Confirmed by |
 |---|---|---|
-| A1 | The personal instance runs on the Raspberry Pi cluster (k0s, arm64) | You, before step 0.4 |
-| A2 | The only approver is the user | You, before lot 5. The model allows another user |
-| A3 | Intervals: To Do and Jira 5 min, Planner 15 min | Use, after lots 2 and 5 |
 | A4 | The new rules: late commands, merged sessions, range typed over a running task, nearest date, ambiguous labels, key only at the start of a title | You, by reading `domain-rules.md` and `text-entry.md` before step 1.2 |
+| A5 | PostgreSQL stays, although the services of `tools` use SQLite on the same NAS. Reason: same code and migrations as the professional instance, and the database itself refuses overlapping sessions. Cost: a second container, and a dump to schedule | You, before step 0.4 |
+| A6 | The repository stays private. Cost: a registry login on the NAS, and no CodeQL, secret scanning or signed provenance without a paid plan. Public, as `tools`, removes these costs and shows the code | You, before step 0.1 |
+| A7 | The NAS has an x86_64 processor (the images of `tools` need one) and about 1 GB of free memory | You, before step 0.4 |
+
+A1 to A3 were settled on 2026-12-30: see decisions 19 to 21.

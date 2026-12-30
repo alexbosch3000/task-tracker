@@ -44,6 +44,7 @@ The prototype has no merge, no parallel work, no future time and no late command
 - "Finish" closes the user's work. It never changes the external status.
 - Title typed on a linked task: kept as the local note, warning `title-kept-as-note`.
 - A task missing in the tool keeps its sessions.
+- A change for the tool is approved or rejected by the user who created the task, and by nobody else.
 - An issue that leaves the followed Jira query is read once by its key before it can be marked as missing.
 
 ## 3. Figures

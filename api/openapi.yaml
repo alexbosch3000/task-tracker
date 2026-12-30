@@ -442,6 +442,7 @@ paths:
       tags: [Approvals]
       operationId: decideOutboundChanges
       summary: Approve or reject several changes at once
+      description: Only the creator of the task can decide. The change of another user is answered as unknown.
       x-lot: 5
       requestBody:
         required: true

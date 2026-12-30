@@ -18,37 +18,34 @@ flowchart TB
   core --- todo[Microsoft To Do]
   core --- jira[Jira]
   core --- planner[Microsoft Planner]
-  mon[Prometheus, Grafana] --- core
+  mon[Metrics and traces, optional] --- core
 ```
 
-## 2. Declarative Kubernetes view
+## 2. Declarative view: Docker Compose on the Synology NAS
 
 ```mermaid
 flowchart TB
-  subgraph overlay[deploy/overlays/personal]
-    ing[Ingress: port 8080 only]
-    svc[Service]
-    dep[Deployment: 1 replica, maxSurge 1]
-    cm[ConfigMap: environment]
-    sec[Secret: DATABASE_PASSWORD, MASTER_KEY]
-    np[NetworkPolicy: port 8081 restricted]
-    sts[StatefulSet: postgres 18]
-    pvc[PersistentVolumeClaim: SSD]
-    cron[CronJob: pg_dump]
+  ghcr[GHCR: image by sha tag] --- app
+  subgraph nas[Synology NAS, DSM 7]
+    proxy[DSM reverse proxy: HTTPS] --- app
+    subgraph compose[Compose project task-tracker]
+      app[Service task-tracker: port 8085, admin on 127.0.0.1 port 8086]
+      pg[(Service postgres 18: no published port)]
+      app --- pg
+    end
+    conf[File .env: settings, no secret] --- app
+    sec[Folder secrets: one file per value] --- app
+    sec --- pg
+    pg --- data[Folder data]
+    sched[DSM Task Scheduler] --- dump[Script backup.sh]
+    dump --- pg
+    dump -.-> files[Folder backups]:::generated
+    files --- hyper[Hyper Backup: copy off the NAS]
   end
-  ing --- svc
-  svc --- dep
-  dep --- cm
-  dep --- sec
-  np --- dep
-  dep --- sts
-  sts --- pvc
-  cron --- sts
-  dep -.-> rs[ReplicaSet]:::generated
-  rs -.-> pod[Pods]:::generated
-  cron -.-> job[Jobs]:::generated
   classDef generated stroke-dasharray: 4 4
 ```
+
+One container of each service. The professional instance can run elsewhere, with the same image (lot 5).
 
 ## 3. Mechanism view
 

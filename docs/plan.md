@@ -10,7 +10,7 @@ Status of the design: architecture, contracts and database model are approved (2
 
 | Lot | Result | Needs from you before it starts |
 |---|---|---|
-| 0 | An empty backend, deployed, observed, backed up | Repository, cluster access, a host name on the VPN |
+| 0 | An empty backend, deployed, observed, backed up | SSH access to the NAS, a host name with a certificate, reachable over the VPN |
 | 1 | Full time tracking with local tasks, from a PC or a phone (PWA) | Entra app registration for sign-in |
 | 2 | Personal Microsoft To Do, read-only | To Do client id and secret |
 | 3 | Windows widget and keyboard entry | A Windows 11 PC with developer mode and PowerToys |
@@ -48,11 +48,15 @@ Later lots are described with less detail on purpose. Detail them when the lot b
 ## Lot 0 - Foundations
 
 ### 0.1 Repository and CI
-- GitHub Actions workflow: `scripts/check-contracts.sh`, and `scripts/test-db.sh` against `postgres:18`.
-- Dependabot for Maven, npm, Docker and Actions. Secret scanning on.
+- `Makefile` with the targets of the app contract of `tools` (`install`, `lint`, `test`, `audit`, `build`, `ci`, `run`, `image`, `smoke`). CI calls `make ci` only.
+- `make lint` runs `scripts/check-contracts.sh`. `make test` runs `scripts/test-db.sh` against `postgres:18` in Docker: an exception to the app
+  contract, which asks for tests without an external service.
+- GitHub Actions as in `tools`: actions pinned by commit SHA, minimum `permissions`.
+- Dependabot for Maven, npm, Docker and Actions. `gitleaks` in CI.
+- If the repository becomes public (assumption A6): also CodeQL, secret scanning and signed provenance of the image. On a private repository they need a paid plan.
 - Pull request template with the "Done when" list.
 
-Done when: both scripts pass in CI; a deliberately broken contract makes CI fail (shown once in the pull request, then reverted).
+Done when: `make ci` passes on a PC and in CI; a deliberately broken contract makes CI fail (shown once in the pull request, then reverted).
 
 ### 0.2 Contract to code: technical spike
 Goal: decide how Java and TypeScript follow `api/*.yaml`. The risk is OpenAPI 3.1 with `oneOf`, `discriminator`, `const` and `if/then`.
@@ -63,28 +67,40 @@ Goal: decide how Java and TypeScript follow `api/*.yaml`. The risk is OpenAPI 3.
 Done when: a short ADR in `decisions.md` gives the choice, with the code that proves it. No other code is kept.
 
 ### 0.3 Backend skeleton
-- Java 25, Spring Boot 4.2, Maven. One module, packages by feature (see `architecture.md`).
-- Flyway, PostgreSQL 18 with Testcontainers, problem details (RFC 9457), JSON logs, OpenTelemetry.
-- Two ports: 8080 for `/v1`, 8081 for `/admin/v1` and `/actuator`.
-- Fails at start with a clear message if one of the 7 environment variables is missing.
-- `ArchUnit` test: `domain` depends on neither Spring nor JDBC.
+Start from the choices of `apps/family-hub` in `tools`: same stack, same NAS.
+- Java 25, Spring Boot 4.2, Maven, `JdbcClient` with explicit SQL. One module, packages by feature (see `architecture.md`).
+- Flyway, PostgreSQL 18 with Testcontainers, problem details (RFC 9457), ECS JSON logs.
+- OpenTelemetry agent attached only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- Two ports: 8080 for `/v1`, `/healthz` and `/readyz`; 8081 for `/admin/v1` and `/actuator`.
+- `DATABASE_PASSWORD` and `MASTER_KEY` can be read from files, one value per file.
+- Fails at start with a clear message if one of the 7 settings is missing.
+- Spring Modulith test for the packages, and a rule: `domain` depends on neither Spring nor JDBC.
 
-Done when: `./mvnw verify` passes; readiness is down while the database is down, and comes back without a restart.
+Done when: `make ci` passes; `/readyz` is down while the database is down, and comes back without a restart.
 
-### 0.4 Image and deployment
-- Container image for `linux/amd64` and `linux/arm64`, not root, read-only file system. Scan with Trivy: no critical or high finding with a fix.
-- Kustomize: `deploy/base`, `deploy/overlays/personal`. One replica, `maxUnavailable: 0`, `maxSurge: 1`.
-- PostgreSQL with a persistent volume on an SSD, not on an SD card.
-- NetworkPolicy: port 8081 is reachable only from the monitoring namespace and by `kubectl port-forward`.
+### 0.4 Image and deployment on the NAS
+Follow `docs/installation.md` and `docs/deployment.md` of `tools`. Only the differences are described here.
+- Image for `linux/amd64`, not root, read-only file system. Tags `sha-<commit>` and `latest` on GHCR. The scan (Grype) fails on a high finding that has a fix.
+- `deploy/nas/docker-compose.yml` and `.env.example`, in the style of `family-hub`: `PUID:PGID`, no capability, `no-new-privileges`, `mem_limit`, log rotation, `unless-stopped`.
+- Two services: `task-tracker` and `postgres:18`, pinned by digest. PostgreSQL publishes no port. Its data is mounted on `/var/lib/postgresql`: the path changed in version 18.
+- Folder `/volume1/docker/volumes/task-tracker`: `data`, `secrets`, `backups`. No secret in `.env`.
+- `HOST_PORT` 8085, since `tools` uses 8080 to 8084. The admin port is published on `127.0.0.1:8086` only: admin scripts run on the NAS, over SSH.
+- HTTPS by the DSM reverse proxy, for port 8085 only.
+- Memory: start with 512 MB for the application and 256 MB for PostgreSQL. Measure, then correct.
 
-Done when: `kubectl apply -k deploy/overlays/personal` gives a ready instance on an empty cluster (checked with `kind` in CI); an update under load gives no failed request.
+An update stops the instance for a short time. Clients keep their commands meanwhile and send them again.
+
+Done when: CI starts the Compose project on an empty folder and gets a ready instance; you installed it on the NAS, updated it, went back to the earlier `sha-` tag, and it came back alone after a restart of the NAS.
 
 ### 0.5 Backup and monitoring
-- Daily `pg_dump` CronJob to a disk outside the database's node. 14 daily and 8 weekly copies kept.
-- Restore script, and a CI job that restores a dump and compares row counts.
-- Dashboard and alerts: instance down, last backup older than 26 h, 5xx rate, disk above 80 %.
+- `scripts/backup.sh`: `pg_dump` inside the PostgreSQL container, run every day by the DSM Task Scheduler. 14 daily and 8 weekly copies kept.
+- Hyper Backup copies the `backups` folder off the NAS. The `data` folder is not a backup: a copy of a running database can be unusable.
+- `MASTER_KEY` is kept in a password manager, not in `backups`. Without it, the stored tokens cannot be read and each account is connected again.
+- `scripts/restore.sh`, and a CI job that restores a dump and compares row counts.
+- `scripts/check-instance.sh`: `/readyz`, last backup under 26 h old, disk under 80 % full. Run every hour by the Task Scheduler, which sends an email when it fails.
+- Dashboard and alert rules kept as files, as in `family-hub`. No monitoring stack is installed for this step.
 
-Done when: a restore on an empty database was run by you once, from the runbook, on the real cluster.
+Done when: you ran a restore on an empty database once, from the runbook, on the NAS; stopping PostgreSQL gives an email.
 
 ---
 
@@ -119,7 +135,7 @@ Done when: the same batch sent twice, or sent to two instances at once, gives on
 ### 1.5 Reading
 `GET /state` with ETag, `GET /tasks`, `GET /tasks/{id}`.
 
-Done when: a state with 200 open tasks answers under 100 ms at the 95th percentile on the target cluster; an unchanged state gives 304.
+Done when: a state with 200 open tasks answers under 100 ms at the 95th percentile on the NAS; an unchanged state gives 304.
 
 ### 1.6 Reports
 `GET /reports/time`, `GET /reports/tasks`.
@@ -154,7 +170,8 @@ Task detail with corrections by 5 and 30 min, typed times, labels. List "to revi
 Done when: every operation of lot 1 has a screen or a written reason; the whole main screen works by keyboard.
 
 ### 1.11 Release 1.0
-- Two-instance test in CI: alternate requests, kill one instance, compare the result.
+- Two-instance test in CI: alternate requests, kill one instance, compare the result. The NAS runs a single instance: this test protects
+  the stateless rule, for the professional instance.
 - Security review of the whole lot against OWASP ASVS level 1. Runbook complete.
 - You use it for one working week before lot 2 is detailed.
 
@@ -196,10 +213,10 @@ or you use Claude Code locally on Windows for this lot.
 ## Lot 5 - Professional instance
 
 - 5.0 Written agreement of the company on where the data is stored. Nothing starts without it.
-- 5.1 Second instance, own database, own keys, same image.
+- 5.1 Second instance, own database, own keys, same image. Its host is chosen here. On Kubernetes: Kustomize, one replica, `maxSurge: 1`.
 - 5.2 Jira connector. Incremental read with a 10 min overlap, single read by key when an issue leaves the query.
 - 5.3 Planner connector.
-- 5.4 Move `V3__outbound_changes.sql`. Approvals: propose, decide, send, stale, failed.
+- 5.4 Move `V3__outbound_changes.sql`. Approvals: propose, decide, send, stale, failed. Only the creator of the task decides.
 - 5.5 Time sent to Jira, approved once a day.
 
 ## Lot 6 - Claude widget
@@ -218,8 +235,9 @@ or you use Claude Code locally on Windows for this lot.
    apt-get update -qq && apt-get install -y -qq openjdk-25-jdk-headless
    ```
    Java 21 is the version already installed there. For lot 4 also add the Android SDK, and allow `dl.google.com`.
-4. For each step, open a new session in Plan mode with the prompt below. Read the plan, then let it work.
-5. Read the pull request against its "Done when" list. Merge it yourself.
+4. Cloud sessions cannot reach the NAS. They write the files and the commands, you run them there and paste the output.
+5. For each step, open a new session in Plan mode with the prompt below. Read the plan, then let it work.
+6. Read the pull request against its "Done when" list. Merge it yourself.
 
 ```text
 Read CLAUDE.md, then step <N> of docs/plan.md and the documents that it names.
