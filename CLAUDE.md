@@ -40,7 +40,7 @@ One user today, a second separate instance for professional use later.
 - Conventional Commits in English, with the reason when it is not obvious.
 - Code, comments and documentation in English. Texts shown to the user in French.
 - Simple hyphen only, no em dash or en dash.
-- Test data is invented. Never a company name, a real task title or a real account.
+- This repository is public. Never write a company name, a real task title, a real account, an internal address or a host name. Test data is invented.
 
 ## Commands
 

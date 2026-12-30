@@ -3,8 +3,8 @@
 One step = one Claude Code session = one branch = one pull request. A step starts only when the previous one is merged,
 unless its line says otherwise. Each step ends with its "Done when" list, checked by a test or a command, never by a statement.
 
-Status of the design: architecture, contracts and database model are approved (2026-12-30). The entry rules were approved the same day. Two
-assumptions are still open in [decisions.md](decisions.md): A6 and A7.
+Status of the design: architecture, contracts and database model are approved (2026-12-30). The entry rules were approved the same day. No
+assumption is open.
 
 ## Overview
 
@@ -52,8 +52,9 @@ Later lots are described with less detail on purpose. Detail them when the lot b
 - `make lint` runs `scripts/check-contracts.sh`. `make test` runs `scripts/test-db.sh` against `postgres:18` in Docker: an exception to the app
   contract, which asks for tests without an external service.
 - GitHub Actions as in `tools`: actions pinned by commit SHA, minimum `permissions`.
-- Dependabot for Maven, npm, Docker and Actions. `gitleaks` in CI.
-- If the repository becomes public (assumption A6): also CodeQL, secret scanning and signed provenance of the image. On a private repository they need a paid plan.
+- Dependabot for Maven, npm, Docker and Actions. CodeQL and dependency review, as in `tools`.
+- `SECURITY.md`, as in `tools`.
+- Settings that only you can change: secret scanning with push protection, private vulnerability reports, and a rule on `main`: a pull request and a green CI.
 - Pull request template with the "Done when" list.
 
 Done when: `make ci` passes on a PC and in CI; a deliberately broken contract makes CI fail (shown once in the pull request, then reverted).
@@ -82,12 +83,14 @@ Done when: `make ci` passes; `/readyz` is down while the database is down, and c
 ### 0.4 Image and deployment on the NAS
 Follow `docs/installation.md` and `docs/deployment.md` of `tools`. Only the differences are described here.
 - Image for `linux/amd64`, not root, read-only file system. Tags `sha-<commit>` and `latest` on GHCR. The scan (Grype) fails on a high finding that has a fix.
+  Signed provenance, as in `tools`. You make the package public after its first publication: the NAS then needs no registry login.
 - `deploy/nas/docker-compose.yml` and `.env.example`, in the style of `family-hub`: `PUID:PGID`, no capability, `no-new-privileges`, `mem_limit`, log rotation, `unless-stopped`.
 - Two services: `task-tracker` and `postgres:18`, pinned by digest. PostgreSQL publishes no port. Its data is mounted on `/var/lib/postgresql`: the path changed in version 18.
 - Folder `/volume1/docker/volumes/task-tracker`: `data`, `secrets`, `backups`. No secret in `.env`.
 - `HOST_PORT` 8085, since `tools` uses 8080 to 8084. The admin port is published on `127.0.0.1:8086` only: admin scripts run on the NAS, over SSH.
 - HTTPS by the DSM reverse proxy, for port 8085 only.
-- Memory: start with 512 MB for the application and 256 MB for PostgreSQL. Measure, then correct.
+- Memory: start with 512 MB for the application and 256 MB for PostgreSQL. Before the installation, run `free -m` and `sudo docker stats --no-stream`:
+  you decide from these figures whether another container has to stop. Measure again after one day, then correct the limits.
 
 An update stops the instance for a short time. Clients keep their commands meanwhile and send them again.
 
@@ -234,7 +237,7 @@ or you use Claude Code locally on Windows for this lot.
 
 ## How to work with Claude Code
 
-1. Put this content in the private repository, on `main`.
+1. Merge this content into `main`.
 2. Install the Claude GitHub App on the repository, so that cloud sessions can read it.
 3. Environment of the cloud sessions: network access "Limited" with "Allow package managers", and this setup script:
    ```bash

@@ -33,12 +33,10 @@ All those below were accepted on 2026-12-30.
 | 26 | One field for a title, a description or a planned date, whatever the origin. The tool owns it on a linked task: read-only | One screen for every task. The API lists the read-only fields | Separate local and external fields on the screen |
 | 27 | The description of a tool is copied as plain text and never sent back | One format to show, no HTML from outside. Sending plain text would erase the formatting | Keeping three formats |
 | 28 | Tools are handled in one way: same key, link and identity fields for all, and an open list of tools | Decision of the product owner. A new tool is one connector, without migration, new contract or new clients | A key for Jira only, a closed list of tools in the schema |
+| 29 | The repository is public | Decision of the product owner. CodeQL, secret scanning and signed provenance are free, and the NAS downloads the image without a login. Nothing professional or personal is written in it | Private repository |
+| 30 | About 1 GB of RAM is made available on the NAS | Decision of the product owner. What has to stop, if anything, is decided from measures at step 0.4 | Buying memory, a smaller database engine |
 
-## Assumptions to confirm
+## Assumptions
 
-| # | Assumption | Confirmed by |
-|---|---|---|
-| A6 | The repository stays private. Cost: a registry login on the NAS, and no CodeQL, secret scanning or signed provenance without a paid plan. Public, as `tools`, removes these costs and shows the code | You, before step 0.1 |
-| A7 | The NAS has an x86_64 processor (the images of `tools` need one) and about 1 GB of free RAM: 512 MB for the application, 256 MB for PostgreSQL, and a margin. Disk space is not a concern: one simulated year takes 9 MB | You, before step 0.4 |
-
-A1 to A5 were settled on 2026-12-30: see decisions 19 to 23.
+None is open. A1 to A7 were settled on 2026-12-30: see decisions 19 to 23, 29 and 30.
+A new one is added here with a number, the person who confirms it and the step before which it is needed.
