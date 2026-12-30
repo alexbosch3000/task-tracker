@@ -1,0 +1,395 @@
+openapi: 3.1.0
+info:
+  title: Task tracker admin API
+  version: 1.0.0-draft.1
+  license: { name: Proprietary, identifier: LicenseRef-Proprietary }
+  description: |
+    Technical API of one instance: set it up, check it, read and correct its technical data.
+
+    - Served on a separate port, which is not published to the widgets.
+    - Reserved to the subjects listed in the environment variable `ADMIN_SUBJECTS`.
+    - Every write is recorded in the audit trail. No secret is ever returned, logged or audited.
+    - It never gives access to the content of tasks and sessions, and never runs free SQL.
+
+    Not here, on purpose, because standard endpoints exist on the same port:
+    `/actuator/health/liveness`, `/actuator/health/readiness`, `/actuator/prometheus`.
+
+    Values needed before the application can start stay in the environment, and are not editable by API:
+    `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `MASTER_KEY`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `ADMIN_SUBJECTS`.
+servers:
+  - url: https://{host}/admin/v1
+    description: One address per instance
+    variables: { host: { default: tasks-admin.home.arpa } }
+security:
+  - oidc: []
+tags:
+  - { name: Instance, description: Identity and checks }
+  - { name: Configuration, description: The declarative document and the secrets }
+  - { name: Operations, description: Jobs and synchronisation }
+  - { name: Data, description: Import and audit trail }
+
+paths:
+  /instance:
+    get:
+      tags: [Instance]
+      operationId: getInstance
+      summary: Version, and what is still missing before the instance is ready
+      x-lot: 1
+      responses:
+        '200':
+          description: The instance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Instance' }
+              example:
+                name: personal
+                version: 1.0.0
+                commit: 3f2a9c1
+                schemaVersion: '2'
+                ready: false
+                checks:
+                  - { name: database, state: ok }
+                  - { name: configuration, state: ok }
+                  - { name: secret:todo.client-secret, state: missing, detail: 'PUT /secrets/todo.client-secret' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /configuration:
+    get:
+      tags: [Configuration]
+      operationId: getConfiguration
+      summary: Read the configuration, ready to be applied to another instance
+      x-lot: 1
+      responses:
+        '200':
+          description: The whole document, without any secret
+          headers: { ETag: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Configuration' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Configuration]
+      operationId: applyConfiguration
+      summary: Apply the whole configuration
+      x-lot: 1
+      description: |
+        Idempotent. Takes effect without a restart, on every running instance of the backend within 1 minute.
+        With `dryRun=true` nothing is written: the answer lists the differences.
+      parameters:
+        - { name: dryRun, in: query, schema: { type: boolean, default: false } }
+        - { name: If-Match, in: header, schema: { type: string }, description: ETag that was read. Required once a configuration exists }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Configuration' }
+            example:
+              name: personal
+              work: { ignoredPauseSeconds: 60, offlineHistoryDays: 7 }
+              retention: { commandDays: 730, adminEventDays: 730 }
+              providers:
+                todo: { enabled: true, access: read-only, clientId: 11111111-1111-1111-1111-111111111111, intervalMinutes: 5 }
+                planner: { enabled: false }
+                jira: { enabled: false }
+      responses:
+        '200':
+          description: Applied, or compared if `dryRun=true`
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied, differences]
+                properties:
+                  applied: { type: boolean }
+                  differences: { type: array, items: { $ref: '#/components/schemas/Difference' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '412': { $ref: '#/components/responses/Changed' }
+        '428':
+          description: '`If-Match` is missing'
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+
+  /secrets:
+    get:
+      tags: [Configuration]
+      operationId: listSecrets
+      summary: List the names of the secrets, never their value
+      x-lot: 1
+      responses:
+        '200':
+          description: The expected secrets, set or not
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Secret' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /secrets/{secretName}:
+    parameters:
+      - { name: secretName, in: path, required: true, schema: { type: string, pattern: '^[a-z][a-z0-9-]*\.client-secret$', examples: [todo.client-secret] }, description: 'One secret for each tool. 404 if the instance has no connector of that name' }
+    put:
+      tags: [Configuration]
+      operationId: setSecret
+      summary: Set or replace a secret
+      x-lot: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [value], properties: { value: { type: string, minLength: 1, writeOnly: true } } }
+      responses:
+        '204': { description: Encrypted and stored }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /jobs:
+    get:
+      tags: [Operations]
+      operationId: listJobs
+      summary: List the background jobs and their last run
+      x-lot: 1
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Job' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /jobs/{jobName}/runs:
+    parameters:
+      - { name: jobName, in: path, required: true, schema: { $ref: '#/components/schemas/JobName' } }
+    post:
+      tags: [Operations]
+      operationId: runJob
+      summary: Run a job now
+      x-lot: 1
+      responses:
+        '202': { description: 'Accepted. If it already runs, nothing more happens' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /sync-sources:
+    get:
+      tags: [Operations]
+      operationId: listSyncSources
+      summary: Technical state of each synchronisation
+      x-lot: 2
+      responses:
+        '200':
+          description: Sources of all the users, without any task
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/SyncSource' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /sync-sources/{sourceId}:
+    parameters:
+      - { name: sourceId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [Operations]
+      operationId: updateSyncSource
+      summary: Correct the technical state of a synchronisation
+      x-lot: 2
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                paused: { type: boolean }
+                cursor: { type: 'null', description: 'Only `null`: the next run reads everything again' }
+                nextRunAt: { type: string, format: date-time }
+            example: { cursor: null, nextRunAt: '2026-12-30T15:00:00+01:00' }
+      responses:
+        '200': { description: The source, content: { application/json: { schema: { $ref: '#/components/schemas/SyncSource' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /imports:
+    post:
+      tags: [Data]
+      operationId: importData
+      summary: Load an export of the main API into this instance
+      x-lot: 1
+      description: Same identifiers, so loading the same file twice has no further effect. All or nothing.
+      parameters:
+        - { name: dryRun, in: query, schema: { type: boolean, default: false } }
+        - { name: userId, in: query, required: true, schema: { type: string, format: uuid }, description: Owner of the imported data }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: 'openapi.yaml#/components/schemas/Export' }
+      responses:
+        '200':
+          description: What was loaded, or would be
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied, created, unchanged, conflicts]
+                properties:
+                  applied: { type: boolean }
+                  created: { type: integer, minimum: 0 }
+                  unchanged: { type: integer, minimum: 0 }
+                  conflicts: { type: array, items: { type: string }, description: Nothing is loaded if there is one }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /audit-events:
+    get:
+      tags: [Data]
+      operationId: listAuditEvents
+      summary: Who changed what in the technical data
+      x-lot: 1
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Events, latest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+                  nextCursor: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration
+
+  responses:
+    BadRequest: { description: The request does not follow this contract, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unauthorized: { description: Token missing or expired, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Forbidden: { description: Not an administrator, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NotFound: { description: Unknown, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Changed: { description: Changed by someone else since it was read, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+
+  schemas:
+    Instance:
+      type: object
+      required: [name, version, commit, schemaVersion, ready, checks]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        commit: { type: string }
+        schemaVersion: { type: string, description: Last migration applied }
+        ready: { type: boolean, description: True when every check is `ok` }
+        checks:
+          type: array
+          items:
+            type: object
+            required: [name, state]
+            properties:
+              name: { type: string }
+              state: { type: string, enum: [ok, missing, failing] }
+              detail: { type: string, description: What to do }
+    Configuration:
+      type: object
+      additionalProperties: false
+      required: [name, providers]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40, description: 'Shown in the clients, to tell two instances apart' }
+        work:
+          type: object
+          additionalProperties: false
+          properties:
+            ignoredPauseSeconds: { type: integer, minimum: 0, maximum: 600, default: 60, description: A shorter pause is not an interruption }
+            offlineHistoryDays: { type: integer, minimum: 0, maximum: 31, default: 7 }
+        retention:
+          type: object
+          additionalProperties: false
+          properties:
+            commandDays: { type: integer, minimum: 30, default: 730 }
+            adminEventDays: { type: integer, minimum: 30, default: 730 }
+        providers:
+          type: object
+          description: One entry for each tool, by its identifier. A tool that is absent is disabled. An identifier without a connector is refused
+          propertyNames: { pattern: '^[a-z][a-z0-9-]*$' }
+          additionalProperties: { $ref: '#/components/schemas/ProviderConfiguration' }
+    ProviderConfiguration:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        access: { type: string, enum: [read-only, approval], default: read-only }
+        clientId: { type: string }
+        intervalMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        cancelledStatuses: { type: array, items: { type: string }, description: 'Status names that count as cancelled, for a tool with named statuses such as Jira' }
+      if: { properties: { enabled: { const: true } } }
+      then: { required: [clientId], properties: { clientId: {} } }
+    Difference:
+      type: object
+      required: [path]
+      properties:
+        path: { type: string, examples: [/providers/todo/enabled] }
+        before: { description: Absent if new }
+        after: { description: Absent if removed }
+    Secret:
+      type: object
+      required: [name, set]
+      properties:
+        name: { type: string }
+        set: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+        keyId: { type: string }
+    JobName: { type: string, enum: [synchronize, send-outbound-changes, purge, reencrypt-secrets] }
+    Job:
+      type: object
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/JobName' }
+        running: { type: boolean }
+        lastSuccessAt: { type: string, format: date-time }
+        lastError: { type: string }
+    SyncSource:
+      type: object
+      required: [id, userId, provider, name, paused, failures, nextRunAt]
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        provider: { type: string, examples: [todo, planner, jira] }
+        name: { type: string }
+        paused: { type: boolean }
+        failures: { type: integer, minimum: 0 }
+        nextRunAt: { type: string, format: date-time }
+        lastSuccessAt: { type: string, format: date-time }
+        lastFullReadAt: { type: string, format: date-time }
+        lastError: { type: string }
+    AuditEvent:
+      type: object
+      required: [occurredAt, actor, action]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string }
+        target: { type: string }
+        detail: { type: object }
+    Problem:
+      type: object
+      description: RFC 9457
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        traceId: { type: string }

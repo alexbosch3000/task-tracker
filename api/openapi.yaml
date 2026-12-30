@@ -1,0 +1,865 @@
+openapi: 3.1.0
+info:
+  title: Task tracker API
+  version: 1.0.0-draft.1
+  license: { name: Proprietary, identifier: LicenseRef-Proprietary }
+  description: |
+    Central API for every client: PWA, Android widget, Windows widget, Claude widget.
+
+    Rules that hold everywhere:
+    - Every change of a task or a session is a command, sent in a batch. This is what makes offline entry work.
+    - The client creates the identifiers of commands, tasks and sessions. Sending a command twice has no further effect.
+    - A command is never lost. If it cannot be applied, its outcome is `to-review`.
+    - Instants are RFC 3339 with an offset and milliseconds, and are never rounded. Durations are computed from exact instants, then given in whole seconds.
+    - Fields owned by an external tool are read-only here (see `ExternalTask`).
+    - Clients ignore fields and enum values that they do not know. Only a breaking change creates `/v2`.
+
+    `x-lot` tells in which delivery an operation appears.
+servers:
+  - url: https://{host}/v1
+    description: One address per instance
+    variables: { host: { default: tasks.home.arpa } }
+security:
+  - oidc: []
+tags:
+  - { name: Commands, description: The only way to change a task or a session }
+  - { name: Reading, description: State for the widgets and detail of a task }
+  - { name: Reports, description: Figures computed on request }
+  - { name: Account, description: 'User settings, devices and export' }
+  - { name: Providers, description: Read-only link to external tools }
+  - { name: Approvals, description: Changes proposed to external tools }
+
+paths:
+  /commands:
+    post:
+      tags: [Commands]
+      operationId: sendCommands
+      summary: Apply a batch of commands
+      x-lot: 1
+      description: |
+        Inside the batch, commands are applied by `effectiveAt` or `occurredAt`, then by `sequence`, each one in its own transaction.
+        A late command never cuts or removes work that started after its `occurredAt`.
+        The answer is 200 even if some commands are `to-review`: read `results`. It also carries the new state, so that no second call is needed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommandBatch' }
+            examples:
+              urgentTask:
+                summary: An urgent task interrupts the running one
+                value:
+                  deviceId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c0001
+                  sentAt: '2026-12-30T09:41:00+01:00'
+                  commands:
+                    - id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c1001
+                      sequence: 42
+                      type: create-task
+                      taskId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c2001
+                      occurredAt: '2026-12-30T09:40:00+01:00'
+                      text: 'ABC-123 Incident prod #pilotage'
+                      start: true
+                      otherRunningTasks: interrupt
+              typedEnd:
+                summary: End typed by hand
+                value:
+                  deviceId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c0001
+                  sentAt: '2026-12-30T12:00:05+01:00'
+                  commands:
+                    - id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c1002
+                      sequence: 43
+                      type: finish-task
+                      taskId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c2001
+                      occurredAt: '2026-12-30T12:00:00+01:00'
+                      effectiveAt: '2026-12-30T11:30:00+01:00'
+      responses:
+        '200':
+          description: Every command has an outcome
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandResponse' }
+              example:
+                results:
+                  - commandId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c1001
+                    outcome: applied
+                    taskId: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c2001
+                    warnings: [{ code: label-created, message: 'New label: pilotage' }]
+                state:
+                  serverTime: '2026-12-30T09:41:00+01:00'
+                  toReviewCount: 0
+                  labels: [{ id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c3001, name: pilotage }]
+                  providers: []
+                  sources: []
+                  tasks:
+                    - id: 0b7f7a52-52cb-4d0e-9f7e-0d0f6a1c2001
+                      title: Incident prod
+                      key: ABC-123
+                      workState: running
+                      labels: [pilotage]
+                      runningSince: '2026-12-30T09:40:00+01:00'
+                      closedWorkSeconds: 0
+                      interruptions: 0
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: The device is revoked or belongs to someone else. The client clears its queue and signs out.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    get:
+      tags: [Commands]
+      operationId: listCommandsToReview
+      summary: List the commands that wait for the user
+      x-lot: 1
+      responses:
+        '200':
+          description: Commands with the outcome `to-review`, not dismissed yet, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/CommandToReview' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /commands/{commandId}/dismissal:
+    parameters: [{ $ref: '#/components/parameters/CommandId' }]
+    put:
+      tags: [Commands]
+      operationId: dismissCommand
+      summary: Mark a command to review as dealt with
+      x-lot: 1
+      responses:
+        '204': { description: Dismissed. The command stays in the audit trail }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /state:
+    get:
+      tags: [Reading]
+      operationId: getState
+      summary: Everything that a widget shows and keeps offline
+      x-lot: 1
+      description: Open tasks, and tasks closed in the last 7 days.
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string }, description: ETag of the last state received }
+      responses:
+        '200':
+          description: Current state
+          headers: { ETag: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/State' } } }
+        '304': { description: Nothing has changed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /tasks:
+    get:
+      tags: [Reading]
+      operationId: searchTasks
+      summary: Search the tasks, old ones included
+      x-lot: 1
+      parameters:
+        - { name: q, in: query, schema: { type: string, minLength: 2 }, description: 'Text of the title, or key, of any tool' }
+        - { name: label, in: query, schema: { type: string, format: uuid } }
+        - { name: workState, in: query, schema: { $ref: '#/components/schemas/WorkState' } }
+        - { name: cursor, in: query, schema: { type: string }, description: Value of `nextCursor` }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Task' } }
+                  nextCursor: { type: string, description: Absent on the last page }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /tasks/{taskId}:
+    parameters: [{ $ref: '#/components/parameters/TaskId' }]
+    get:
+      tags: [Reading]
+      operationId: getTask
+      summary: Read a task and its sessions
+      x-lot: 1
+      responses:
+        '200':
+          description: The task. Its `id` can differ from the one asked for, if two tasks were merged
+          content: { application/json: { schema: { $ref: '#/components/schemas/TaskDetail' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /reports/time:
+    get:
+      tags: [Reports]
+      operationId: getTimeReport
+      summary: Time spent over a period
+      x-lot: 1
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/LabelFilter' }
+        - { name: groupBy, in: query, schema: { type: string, enum: [none, day, label, task], default: none } }
+      responses:
+        '200':
+          description: One row per group. With `groupBy=label`, a task with two labels counts in both rows
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TimeReport' }
+              example:
+                total: { totalSeconds: 7200, realSeconds: 3600 }
+                rows: [{ key: '2026-12-30', name: '2026-12-30', totalSeconds: 7200, realSeconds: 3600 }]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /reports/tasks:
+    get:
+      tags: [Reports]
+      operationId: getTaskReport
+      summary: Resolved and cancelled tasks, interruptions
+      x-lot: 1
+      parameters:
+        - { $ref: '#/components/parameters/From' }
+        - { $ref: '#/components/parameters/To' }
+        - { $ref: '#/components/parameters/LabelFilter' }
+      responses:
+        '200':
+          description: Figures of the tasks closed in the period. A linked task counts by its external status
+          content: { application/json: { schema: { $ref: '#/components/schemas/TaskReport' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me:
+    get:
+      tags: [Account]
+      operationId: getSettings
+      summary: Read the user settings
+      x-lot: 1
+      responses:
+        '200': { description: Settings, content: { application/json: { schema: { $ref: '#/components/schemas/Settings' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Account]
+      operationId: updateSettings
+      summary: Change the user settings
+      x-lot: 1
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Settings' } } } }
+      responses:
+        '200': { description: Settings, content: { application/json: { schema: { $ref: '#/components/schemas/Settings' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /devices:
+    get:
+      tags: [Account]
+      operationId: listDevices
+      summary: List the devices
+      x-lot: 1
+      responses:
+        '200':
+          description: Devices, revoked ones included
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Device' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /devices/{deviceId}:
+    parameters: [{ $ref: '#/components/parameters/DeviceId' }]
+    put:
+      tags: [Account]
+      operationId: registerDevice
+      summary: Register a device, or rename it
+      x-lot: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                kind: { $ref: '#/components/schemas/DeviceKind' }
+      responses:
+        '200': { description: Registered, content: { application/json: { schema: { $ref: '#/components/schemas/Device' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Account]
+      operationId: revokeDevice
+      summary: Revoke a lost device
+      x-lot: 1
+      responses:
+        '204': { description: Every later command of this device is refused }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /export:
+    get:
+      tags: [Account]
+      operationId: exportData
+      summary: Export all the user's data
+      x-lot: 1
+      responses:
+        '200':
+          description: Tasks with their sessions, and labels. Streamed, no token inside
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Export' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /provider-accounts:
+    get:
+      tags: [Providers]
+      operationId: listProviderAccounts
+      summary: List the linked accounts, their sources and their freshness
+      x-lot: 2
+      responses:
+        '200':
+          description: Accounts. Tokens are never returned
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ProviderAccount' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /provider-authorizations:
+    post:
+      tags: [Providers]
+      operationId: startProviderAuthorization
+      summary: Start linking an account, or link it again
+      x-lot: 2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [provider], properties: { provider: { $ref: '#/components/schemas/Provider' } } }
+      responses:
+        '201':
+          description: Address of the tool's own sign-in page, to open in a browser
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl, expiresAt]
+                properties:
+                  authorizationUrl: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /oauth/callback:
+    get:
+      tags: [Providers]
+      operationId: finishProviderAuthorization
+      summary: Return address used by the external tool
+      x-lot: 2
+      description: Called by the browser, without a bearer token. Protected by `state`, which is single use and short lived.
+      security: []
+      parameters:
+        - { name: state, in: query, required: true, schema: { type: string } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        '303': { description: Back to the PWA, headers: { Location: { schema: { type: string, format: uri } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /provider-accounts/{accountId}/token:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    delete:
+      tags: [Providers]
+      operationId: disconnectProviderAccount
+      summary: Disconnect an account
+      x-lot: 2
+      responses:
+        '204': { description: Tokens are erased. Tasks and sessions are kept }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /provider-accounts/{accountId}/available-sources:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    get:
+      tags: [Providers]
+      operationId: listAvailableSources
+      summary: List what can be followed (To Do lists, Planner plans, Jira queries)
+      x-lot: 2
+      responses:
+        '200':
+          description: Read live from the tool
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/SourceChoice' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/ProviderFailure' }
+  /provider-accounts/{accountId}/sources:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    put:
+      tags: [Providers]
+      operationId: chooseSources
+      summary: Choose the sources to follow
+      x-lot: 2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/SourceChoice' } } } }
+      responses:
+        '200': { description: Account, content: { application/json: { schema: { $ref: '#/components/schemas/ProviderAccount' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /provider-accounts/{accountId}/synchronizations:
+    parameters: [{ $ref: '#/components/parameters/AccountId' }]
+    post:
+      tags: [Providers]
+      operationId: synchronizeNow
+      summary: Synchronise without waiting for the next run
+      x-lot: 2
+      responses:
+        '202': { description: Accepted. The result appears in `lastSuccessAt` }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /outbound-changes:
+    get:
+      tags: [Approvals]
+      operationId: listOutboundChanges
+      summary: List the proposed changes
+      x-lot: 5
+      parameters:
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/OutboundState' } }
+      responses:
+        '200':
+          description: Changes, oldest first
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/OutboundChange' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Approvals]
+      operationId: proposeOutboundChange
+      summary: Propose a change to an external tool
+      x-lot: 5
+      description: Nothing is sent. Refused with 409 if the provider is `read-only`.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundProposal' } } } }
+      responses:
+        '201': { description: Proposed, content: { application/json: { schema: { $ref: '#/components/schemas/OutboundChange' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: The provider is read-only
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+  /outbound-changes/decisions:
+    post:
+      tags: [Approvals]
+      operationId: decideOutboundChanges
+      summary: Approve or reject several changes at once
+      description: Only the creator of the task can decide. The change of another user is answered as unknown.
+      x-lot: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, changeIds]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                changeIds: { type: array, minItems: 1, maxItems: 200, items: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The changes after the decision. One that was already decided keeps its first decision
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/OutboundChange' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      description: Bearer access token. Clients use the authorization code flow with PKCE.
+      openIdConnectUrl: https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration
+
+  parameters:
+    CommandId: { name: commandId, in: path, required: true, schema: { type: string, format: uuid } }
+    TaskId: { name: taskId, in: path, required: true, schema: { type: string, format: uuid } }
+    DeviceId: { name: deviceId, in: path, required: true, schema: { type: string, format: uuid }, description: Created by the device at its first start }
+    AccountId: { name: accountId, in: path, required: true, schema: { type: string, format: uuid } }
+    From: { name: from, in: query, required: true, schema: { type: string, format: date }, description: "First day, in the user's time zone" }
+    To: { name: to, in: query, required: true, schema: { type: string, format: date }, description: 'Last day, included' }
+    LabelFilter: { name: label, in: query, schema: { type: string, format: uuid } }
+
+  responses:
+    BadRequest: { description: The request does not follow this contract, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unauthorized: { description: Token missing or expired, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    NotFound: { description: 'Unknown, or not yours', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    ProviderFailure: { description: The external tool did not answer, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+
+  schemas:
+    # --- Commands
+    CommandBatch:
+      type: object
+      required: [deviceId, sentAt, commands]
+      properties:
+        deviceId: { type: string, format: uuid }
+        sentAt: { type: string, format: date-time, description: 'Clock of the device, used to measure its drift' }
+        commands: { type: array, minItems: 1, maxItems: 200, items: { $ref: '#/components/schemas/Command' } }
+    Command:
+      oneOf:
+        - { $ref: '#/components/schemas/CreateTask' }
+        - { $ref: '#/components/schemas/StartTask' }
+        - { $ref: '#/components/schemas/PauseTask' }
+        - { $ref: '#/components/schemas/FinishTask' }
+        - { $ref: '#/components/schemas/CancelTask' }
+        - { $ref: '#/components/schemas/ReopenTask' }
+        - { $ref: '#/components/schemas/UpdateTask' }
+        - { $ref: '#/components/schemas/AddSession' }
+        - { $ref: '#/components/schemas/UpdateSession' }
+        - { $ref: '#/components/schemas/RemoveSession' }
+      discriminator:
+        propertyName: type
+        mapping:
+          create-task: '#/components/schemas/CreateTask'
+          start-task: '#/components/schemas/StartTask'
+          pause-task: '#/components/schemas/PauseTask'
+          finish-task: '#/components/schemas/FinishTask'
+          cancel-task: '#/components/schemas/CancelTask'
+          reopen-task: '#/components/schemas/ReopenTask'
+          update-task: '#/components/schemas/UpdateTask'
+          add-session: '#/components/schemas/AddSession'
+          update-session: '#/components/schemas/UpdateSession'
+          remove-session: '#/components/schemas/RemoveSession'
+    CommandBase:
+      type: object
+      required: [id, sequence, type, taskId, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        sequence: { type: integer, format: int64, minimum: 1, description: Order on this device }
+        type: { type: string }
+        taskId: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time, description: Time of the tap }
+        effectiveAt:
+          type: string
+          format: date-time
+          description: Time typed by the user, past or future. By default `occurredAt`. A start in the future plans the task.
+    OtherRunningTasks:
+      type: string
+      enum: [keep, interrupt]
+      description: What to do with the tasks that are running. The client always says it, the server has no default.
+    CreateTask:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - type: object
+          required: [text, start]
+          properties:
+            type: { const: create-task }
+            text:
+              type: string
+              minLength: 1
+              maxLength: 500
+              description: 'As typed. The server reads the key, the labels and the dates: `ABC-123 Title #label @9h15`'
+            start: { type: boolean }
+            otherRunningTasks: { $ref: '#/components/schemas/OtherRunningTasks' }
+          if: { properties: { start: { const: true } } }
+          then: { required: [otherRunningTasks], properties: { otherRunningTasks: {} } }
+    StartTask:
+      description: Starts the task, or goes on with it
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - type: object
+          required: [otherRunningTasks]
+          properties:
+            type: { const: start-task }
+            otherRunningTasks: { $ref: '#/components/schemas/OtherRunningTasks' }
+    PauseTask:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - { type: object, properties: { type: { const: pause-task } } }
+    FinishTask:
+      description: Ends the user's work. Never changes the status in the external tool
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - { type: object, properties: { type: { const: finish-task } } }
+    CancelTask:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - { type: object, properties: { type: { const: cancel-task } } }
+    ReopenTask:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - { type: object, properties: { type: { const: reopen-task } } }
+    UpdateTask:
+      description: |
+        Only the fields present change. On a linked task, a value typed for a field listed in `external.ownedFields`
+        is not lost: it is added to the note, with a `kept-as-note` warning.
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - type: object
+          properties:
+            type: { const: update-task }
+            title: { type: string, minLength: 1, maxLength: 500 }
+            key: { type: [string, 'null'], minLength: 1, maxLength: 500 }
+            url: { type: [string, 'null'], format: uri, maxLength: 2000 }
+            description: { type: [string, 'null'], maxLength: 10000 }
+            note: { type: [string, 'null'], maxLength: 2000 }
+            plannedStart: { oneOf: [{ $ref: '#/components/schemas/PlannedDate' }, { type: 'null' }] }
+            plannedEnd: { oneOf: [{ $ref: '#/components/schemas/PlannedDate' }, { type: 'null' }] }
+            labels: { type: array, items: { type: string, minLength: 1, maxLength: 40 }, description: The full list of local labels. An unknown label is created }
+    AddSession:
+      description: Work logged afterwards
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - type: object
+          required: [sessionId, startedAt, endedAt]
+          properties:
+            type: { const: add-session }
+            sessionId: { type: string, format: uuid }
+            startedAt: { type: string, format: date-time }
+            endedAt: { type: string, format: date-time }
+    UpdateSession:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - type: object
+          required: [sessionId]
+          properties:
+            type: { const: update-session }
+            sessionId: { type: string, format: uuid }
+            startedAt: { type: string, format: date-time }
+            endedAt: { type: string, format: date-time }
+    RemoveSession:
+      allOf:
+        - { $ref: '#/components/schemas/CommandBase' }
+        - { type: object, required: [sessionId], properties: { type: { const: remove-session }, sessionId: { type: string, format: uuid } } }
+    CommandResponse:
+      type: object
+      required: [results, state]
+      properties:
+        results: { type: array, items: { $ref: '#/components/schemas/CommandResult' } }
+        state: { $ref: '#/components/schemas/State' }
+    CommandResult:
+      type: object
+      required: [commandId, outcome]
+      properties:
+        commandId: { type: string, format: uuid }
+        outcome: { type: string, enum: [applied, duplicate, to-review], description: The client removes the command from its queue in all three cases }
+        reason: { $ref: '#/components/schemas/ReviewReason' }
+        taskId: { type: string, format: uuid, description: The task that was changed. It differs from the one sent if the task already existed }
+        warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }
+    ReviewReason: { type: string, enum: [unknown-task, unknown-session, ends-before-start, unreadable-date] }
+    Warning:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [parallel-work, label-created, sessions-merged, kept-as-note, clock-drift] }
+        message: { type: string }
+        relatedTaskId: { type: string, format: uuid, description: 'For `parallel-work`: the other running task' }
+    CommandToReview:
+      type: object
+      required: [command, reason, receivedAt]
+      properties:
+        command: { $ref: '#/components/schemas/Command' }
+        reason: { $ref: '#/components/schemas/ReviewReason' }
+        receivedAt: { type: string, format: date-time }
+
+    # --- Tasks
+    WorkState: { type: string, enum: [planned, todo, running, paused, done, cancelled], description: The user's own work. Not the status in the external tool }
+    PlannedDate:
+      type: object
+      required: [at, dayOnly]
+      properties:
+        at: { type: string, format: date-time, description: "The start of the day in the user's time zone if `dayOnly`" }
+        dayOnly: { type: boolean, description: The plan gives a day and no time }
+    Task:
+      type: object
+      description: |
+        `key`, `url`, `title`, `description`, `plannedStart` and `plannedEnd` are the same fields for a local task and for a
+        linked one, and for every tool.
+        If the task is linked, those listed in `external.ownedFields` carry the value of the tool and are read-only.
+        Planned dates and real dates (`firstStartAt`, `closedAt`, sessions) are always separate.
+      required: [id, title, workState, labels, closedWorkSeconds, interruptions]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        key:
+          type: string
+          description: |
+            Reference of the task in an external tool. The key of the tool if it has one (`ABC-123`), else its identifier.
+            On a local task: as typed. It then waits for a tool that knows it.
+          examples: [ABC-123]
+        url: { type: string, format: uri, description: 'Link given by the tool, else the one that the user pasted' }
+        note: { type: string, description: 'Personal, never sent to a tool. Editable on every task' }
+        workState: { $ref: '#/components/schemas/WorkState' }
+        labels: { type: array, items: { type: string }, description: Local labels }
+        plannedStart: { $ref: '#/components/schemas/PlannedDate' }
+        plannedEnd: { $ref: '#/components/schemas/PlannedDate' }
+        firstStartAt: { type: string, format: date-time, description: Real start }
+        closedAt: { type: string, format: date-time, description: Real end }
+        startDriftSeconds: { type: integer, description: 'Real start minus planned start. Positive: late. A multiple of 86400 if the plan gives a day only' }
+        endDriftSeconds: { type: integer, description: 'Real end minus planned end, same rule. On an open task: present once the planned end is over. Absent if the task is cancelled' }
+        runningSince: { type: string, format: date-time, description: Present while the task runs }
+        closedWorkSeconds: { type: integer, minimum: 0, description: 'Work of the ended sessions. The client adds the time since `runningSince`' }
+        interruptions: { type: integer, minimum: 0 }
+        external: { $ref: '#/components/schemas/ExternalTask' }
+    TaskDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Task' }
+        - type: object
+          required: [sessions]
+          properties:
+            description: { type: string, description: 'Plain text. Not in the lists, to keep them light' }
+            sessions: { type: array, items: { $ref: '#/components/schemas/Session' } }
+    Session:
+      type: object
+      required: [id, startedAt]
+      properties:
+        id: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, description: Absent while it runs }
+        interruptedByTaskId: { type: string, format: uuid }
+    ExternalTask:
+      type: object
+      readOnly: true
+      description: What the external tool says. The tool prevails
+      required: [provider, status, statusGroup, ownedFields, syncedAt, missing]
+      properties:
+        provider: { $ref: '#/components/schemas/Provider' }
+        status: { type: string, description: As the tool names it }
+        statusGroup: { type: string, enum: [open, done, cancelled] }
+        ownedFields:
+          type: array
+          items: { type: string, enum: [key, url, title, description, plannedStart, plannedEnd] }
+          description: Fields of the task whose value comes from the tool. Always key, title and description. The link and the planned dates if the tool has them
+        labels: { type: array, items: { type: string } }
+        syncedAt: { type: string, format: date-time }
+        missing: { type: boolean, description: No longer found in the tool. The sessions are kept }
+    Label: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+    State:
+      type: object
+      required: [serverTime, tasks, labels, providers, sources, toReviewCount]
+      properties:
+        serverTime: { type: string, format: date-time }
+        tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
+        labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
+        providers: { type: array, items: { $ref: '#/components/schemas/ProviderInfo' }, description: Tools enabled on this instance. Empty before lot 2 }
+        sources: { type: array, items: { $ref: '#/components/schemas/Source' }, description: Empty before lot 2 }
+        toReviewCount: { type: integer, minimum: 0 }
+
+    # --- Reports
+    Time:
+      type: object
+      required: [totalSeconds, realSeconds]
+      properties:
+        totalSeconds: { type: integer, minimum: 0, description: Two parallel tasks count twice }
+        realSeconds: { type: integer, minimum: 0, description: Parallel tasks count once }
+    TimeReport:
+      type: object
+      required: [total, rows]
+      properties:
+        total: { $ref: '#/components/schemas/Time' }
+        rows:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Time' }
+              - { type: object, required: [key, name], properties: { key: { type: string }, name: { type: string } } }
+    TaskReport:
+      type: object
+      required: [resolved, cancelled, interruptions, workSeconds, elapsedSeconds]
+      properties:
+        resolved: { type: integer, minimum: 0 }
+        cancelled: { type: integer, minimum: 0 }
+        interruptions: { type: integer, minimum: 0 }
+        workSeconds: { type: integer, minimum: 0, description: Pauses excluded }
+        elapsedSeconds: { type: integer, minimum: 0, description: Pauses included }
+
+    # --- Account
+    Settings:
+      type: object
+      required: [displayName, timeZone]
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        timeZone: { type: string, examples: [Europe/Paris] }
+    DeviceKind: { type: string, enum: [pwa, android-widget, windows-widget, claude-widget] }
+    Device:
+      type: object
+      required: [id, name, kind, revoked]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { $ref: '#/components/schemas/DeviceKind' }
+        lastSeenAt: { type: string, format: date-time }
+        revoked: { type: boolean }
+
+    Export:
+      type: object
+      description: Can be loaded into another instance by the admin API
+      required: [exportedAt, tasks, labels]
+      properties:
+        exportedAt: { type: string, format: date-time }
+        tasks: { type: array, items: { $ref: '#/components/schemas/TaskDetail' } }
+        labels: { type: array, items: { $ref: '#/components/schemas/Label' } }
+
+    # --- Providers
+    Provider: { type: string, pattern: '^[a-z][a-z0-9-]*$', examples: [todo, planner, jira], description: 'Open list: see `State.providers`' }
+    ProviderInfo:
+      type: object
+      description: What a client needs to show the tasks of a tool, a new one included, without an update of the client
+      required: [id, name, readableKeys]
+      properties:
+        id: { $ref: '#/components/schemas/Provider' }
+        name: { type: string, examples: [Microsoft To Do] }
+        readableKeys: { type: boolean, description: 'False if the keys are long technical identifiers. The client then shows the name of the tool in place of the key' }
+    SourceChoice:
+      type: object
+      required: [externalRef, name]
+      properties:
+        externalRef: { type: string, description: 'List id, plan id or JQL' }
+        name: { type: string }
+    Source:
+      allOf:
+        - { $ref: '#/components/schemas/SourceChoice' }
+        - type: object
+          required: [id, provider, state]
+          properties:
+            id: { type: string, format: uuid }
+            provider: { $ref: '#/components/schemas/Provider' }
+            state: { type: string, enum: [ok, failing, reauthorization-required] }
+            lastSuccessAt: { type: string, format: date-time }
+    ProviderAccount:
+      type: object
+      required: [id, provider, accountName, access, connected, sources]
+      properties:
+        id: { type: string, format: uuid }
+        provider: { $ref: '#/components/schemas/Provider' }
+        accountName: { type: string }
+        access: { type: string, enum: [read-only, approval], description: 'From the instance configuration, changed only by the admin API' }
+        connected: { type: boolean }
+        sources: { type: array, items: { $ref: '#/components/schemas/Source' } }
+
+    # --- Approvals
+    OutboundState: { type: string, enum: [proposed, approved, rejected, stale, sent, failed] }
+    OutboundProposal:
+      type: object
+      required: [taskId, kind, newValue]
+      properties:
+        taskId: { type: string, format: uuid }
+        accountId: { type: string, format: uuid, description: 'For `create-task`: where to create it' }
+        kind: { type: string, enum: [update-field, create-task, log-time] }
+        field: { type: string, enum: [title, status, plannedEnd], description: 'The description is never sent: plain text would erase its formatting' }
+        newValue: { description: 'A text, a date, or `{sessionIds: [...]}` for `log-time`' }
+    OutboundChange:
+      allOf:
+        - { $ref: '#/components/schemas/OutboundProposal' }
+        - type: object
+          required: [id, state, proposedAt]
+          properties:
+            id: { type: string, format: uuid }
+            state: { $ref: '#/components/schemas/OutboundState' }
+            oldValue: { description: Value shown before the decision }
+            proposedAt: { type: string, format: date-time }
+            decidedAt: { type: string, format: date-time }
+            sentAt: { type: string, format: date-time }
+            lastError: { type: string }
+
+    Problem:
+      type: object
+      description: RFC 9457
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        traceId: { type: string, description: To find the request in the logs }
