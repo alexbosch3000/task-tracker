@@ -1,4 +1,4 @@
-# Weekly dependency updates. An ecosystem is added with its first file (maven in step 0.3, docker in step 0.4).
+# Weekly dependency updates. An ecosystem is added with its first file (docker in step 0.4).
 version: 2
 
 updates:
@@ -15,8 +15,16 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      maven-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: docker-compose
-    # PostgreSQL of `make test`.
+    # PostgreSQL of `make test`, read by the tests of the backend too.
     directory: /backend/src/test
     schedule:
       interval: weekly
