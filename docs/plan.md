@@ -65,13 +65,15 @@ Goal: decide how Java and TypeScript follow `api/*.yaml`. The risk is OpenAPI 3.
 - TypeScript: `openapi-typescript` is already proven on both contracts. Use `--default-non-nullable=false`: without it, a property with a default value
   becomes mandatory in the requests.
 - Java: try `openapi-generator` (interfaces and models only). If the generated `Command` types are not clean sealed types, write them by hand,
-  and check the running application against the contract in tests (`swagger-request-validator` or `openapi4j`; take the one that supports 3.1).
+  and check the running application against the contract in tests (`openapi-request-validator`, formerly `swagger-request-validator`, or `openapi4j`;
+  take the one that supports 3.1).
 
 Done when: a short ADR in `decisions.md` gives the choice, with the code that proves it. No other code is kept.
 
 ### 0.3 Backend skeleton
 Start from the choices of `apps/family-hub` in `tools`: same stack, same NAS.
 - Java 25, Spring Boot 4.2, Maven, `JdbcClient` with explicit SQL. One module, packages by feature (see `architecture.md`).
+- Types of the contract, settings of the JSON mapper and contract tests: decision 31.
 - Flyway, PostgreSQL 18 with Testcontainers, problem details (RFC 9457), ECS JSON logs.
 - OpenTelemetry agent attached only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - Two ports: 8080 for `/v1`, `/healthz` and `/readyz`; 8081 for `/admin/v1` and `/actuator`.
