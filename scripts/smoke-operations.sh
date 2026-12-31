@@ -96,6 +96,22 @@ expect "restore: the database is intact"          "${content}" content
 wait_ready
 expect "restore: the application is started again" 200 status "${main}" /readyz
 
+# --- check-instance.sh
+fake full df <<<'printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/invented 100 80 20 80%% /\n"'
+fake almost df <<<'printf "Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/invented 100 79 21 79%% /\n"'
+aged() { echo "touch -d @\$((\$(date +%s) - $1 * 3600)) backups/task-tracker_*; PATH=\$PWD/$2:\$PATH sh check-instance.sh"; }
+expect "check: nothing to say"                    "check: ready, last backup task-tracker_*.dump, disk 79 % full" nas "$(aged 25 almost)"
+expect "check: old backup"                        "PROBLEM: no backup for 26 hours, the last one is task-tracker_*. ACTION: *exit code 1" nas "$(aged 27 almost)"
+expect "check: disk"                              "PROBLEM: the disk is 80 % full. ACTION: *exit code 1" nas "$(aged 25 full)"
+# What a power cut leaves in the middle of a dump.
+expect "check: a partial dump is not a backup"    "PROBLEM: no backup for 26 hours*exit code 1" nas "touch backups/partial-7; $(aged 27 almost)"
+compose stop postgres >/dev/null 2>&1
+expect "check: PostgreSQL stopped"                "PROBLEM: the application does not reach PostgreSQL. ACTION: *exit code 1" nas "$(aged 25 almost)"
+expect "check: every problem has its line"        3 grep -c '^PROBLEM.*ACTION' <(nas "$(aged 27 full)")
+expect "backup: PostgreSQL stopped"               "*the dump failed, nothing was saved*exit code 1" nas 'sh backup.sh'
+compose stop task-tracker >/dev/null 2>&1
+expect "check: application stopped"               "PROBLEM: the application does not answer. ACTION: *exit code 1" nas "$(aged 25 almost)"
+
 # Everything that the three scripts have written above: DSM sends it by email.
 expect "scripts: no title in their output"        0 grep -c 'Invented title' "${folder}/output"
 for secret in database-password master-key; do
