@@ -315,7 +315,7 @@ points come after two minutes.
 | `TaskTrackerDown` | No metric for 10 minutes | `sudo docker compose ps`, then the log of `task-tracker`. If it runs, look at the collector |
 | `TaskTrackerDatabaseLost` | No connection to PostgreSQL for 5 minutes | `sudo docker compose up -d`, then the log of `postgres` |
 | `TaskTrackerHighErrorRate` | More than 5 % of answers 5xx for 10 minutes | The lines of level `ERROR` in the log, with their `trace.id` |
-| `TaskTrackerSlowRequests` | 95th percentile above 1 s for 15 minutes | Panel "Latency by route", then the slowest traces |
+| `TaskTrackerSlowRequests` | 95th percentile above 1 s for 15 minutes | Panel "Latency by route", then the traces of that route in "Latest traces" |
 | `TaskTrackerHeapAlmostFull` | More than 85 % of the Java heap is still used after a collection | Raise `MEM_LIMIT` in `.env`: half of it goes to the heap (decision 34) |
 
 The names of the metrics are those of the OpenTelemetry agent 2.34. A new major version of the agent can change them: check the dashboard with `make observe`.
