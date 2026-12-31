@@ -2,7 +2,7 @@
 # Nothing of this folder is installed on the NAS. Every path is relative to the folder where scripts/smoke.sh installs the project.
 services:
   lgtm:
-    image: grafana/otel-lgtm:0.39.0@sha256:4c8056c9c05fcb3c8fd93800e85334bfd79b4d0271b47a54a121a64af41fe1fe
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     ports:
       - "127.0.0.1:3000:3000"
     environment:
