@@ -5,8 +5,9 @@
 # Its version is updated by hand: Dependabot does not read this file.
 docker_cli=docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
 # nas <commands>: runs them in the folder of the instance, and prints the exit code if it is not 0.
+# Quiet: the first call downloads the image, and its messages must not mix with the output that is checked.
 nas() {
-  docker run --rm --network none --volume /var/run/docker.sock:/var/run/docker.sock --volume "${folder}:${folder}" \
+  docker run --rm --quiet --network none --volume /var/run/docker.sock:/var/run/docker.sock --volume "${folder}:${folder}" \
     --workdir "${folder}" --env COMPOSE_PROJECT_NAME="task-tracker-${mode}" --env READY_TIMEOUT=1 \
     "${docker_cli}" sh -c "($1) 2>&1 || echo \"exit code \$?\"" | tee -a "${folder}/output"
 }
