@@ -59,6 +59,43 @@ expect "backup: 14 days, 8 weeks, and the files with another name" "before-lot-2
   run 99 10
   echo $(ls backups | sed "s/^task-tracker_.*_20..-\(.*\)-30-00Z.dump/\1/")'
 
+# --- restore.sh
+rows=$(table_rows tasktracker)
+content=$(content)
+started=$(started_at)
+nas "head -c \$((\$(wc -c <${dump}) - 100)) ${dump} >backups/cut.dump" >/dev/null
+expect "restore: refused on a database with data" "*holds data, nothing was changed*exit code 1" nas "sh restore.sh ${dump}"
+expect "restore: refused with a dump that lost its end" "*cannot be read, nothing was changed*exit code 1" nas 'sh restore.sh --overwrite backups/cut.dump'
+expect "restore: a refusal stops nothing"         "${started}" started_at
+
+# As after an installation: the application has created its tables, without a row.
+erase >/dev/null
+expect "restore: on an empty database"            "*restore: ${dump} is restored, the application is ready" nas "sh restore.sh ${dump}"
+expect "restore: same number of rows in each table" "${rows/admin_event|0/admin_event|1}" table_rows tasktracker
+expect "restore: same schema and same content"    "${content}" content
+expect "restore: the application is ready"        200 status "${main}" /readyz
+expect "restore: everything belongs to the application" 0 sql "SELECT count(*) FROM (
+  SELECT relowner AS owner FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'v', 'S')
+  UNION ALL SELECT extowner FROM pg_extension WHERE extname = 'btree_gist') x WHERE owner <> 'tasktracker'::regrole"
+expect "restore: leaves a trace"                  "restore.sh|restore-database|${dump#backups/}|{\"dataReplaced\": false}" \
+  sql "SELECT actor, action, target, detail FROM admin_event"
+expect "restore: no other database is left"       tasktracker databases
+
+sql "INSERT INTO task (id, user_id, title) SELECT gen_random_uuid(), id, 'Invented title, later' FROM app_user" >/dev/null
+expect "restore: replaces the data when asked"    "*kept as tasktracker_previous*is restored, the application is ready" nas "sh restore.sh --overwrite ${dump}"
+expect "restore: the later task is gone"          "${content}" content
+expect "restore: and kept in the former database" 1 \
+  db psql -X -At -U postgres -d tasktracker_previous -c "SELECT count(*) FROM task WHERE title = 'Invented title, later'"
+
+# A row that is accepted here and refused in the new database: the message must not show it.
+sql "ALTER TABLE task ADD CONSTRAINT only_here CHECK (current_database() = 'tasktracker')" >/dev/null
+refused=$(nas 'sleep 1; sh backup.sh' | sed 's/backup: \([^,]*\),.*/\1/')
+content=$(content)
+expect "restore: failure in the middle"           "*violates check constraint*the current database is intact*exit code 1" nas "sh restore.sh --overwrite ${refused}"
+expect "restore: the database is intact"          "${content}" content
+wait_ready
+expect "restore: the application is started again" 200 status "${main}" /readyz
+
 # Everything that the three scripts have written above: DSM sends it by email.
 expect "scripts: no title in their output"        0 grep -c 'Invented title' "${folder}/output"
 for secret in database-password master-key; do
