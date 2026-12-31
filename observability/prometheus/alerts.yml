@@ -1,0 +1,58 @@
+# Alert rules of task-tracker, for Prometheus or the Mimir ruler. No collector evaluates them today: on the NAS, only
+# deploy/nas/check-instance.sh gives a warning. What to do for each alert: docs/operations.md.
+# The names are those of the OpenTelemetry agent, translated by Prometheus (dots become underscores, units and _total are added).
+# `job` is "<service.namespace>/<service.name>", or "task-tracker" alone when no namespace is set.
+groups:
+  - name: task-tracker
+    rules:
+      - alert: TaskTrackerDown
+        expr: absent_over_time(jvm_thread_count{job=~"(.*/)?task-tracker"}[5m])
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: task-tracker sends no telemetry
+          description: No metric for 10 minutes. The application is stopped, or it cannot reach the collector.
+
+      - alert: TaskTrackerDatabaseLost
+        # Idle and used connections. The pool is never empty while PostgreSQL answers.
+        expr: sum(db_client_connections_usage{job=~"(.*/)?task-tracker"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: task-tracker has no connection to PostgreSQL
+          description: Clients keep their commands meanwhile. /readyz answers 503.
+
+      - alert: TaskTrackerHighErrorRate
+        # Without /healthz: Docker calls it every 30 s, which would hide the errors of an instance that is little used.
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job=~"(.*/)?task-tracker", http_route!="/healthz", http_response_status_code=~"5.."}[10m]))
+            / sum(rate(http_server_request_duration_seconds_count{job=~"(.*/)?task-tracker", http_route!="/healthz"}[10m])) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5 % of the requests to task-tracker fail
+          description: Look at the traces in error, and at the logs of level ERROR.
+
+      - alert: TaskTrackerSlowRequests
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?task-tracker", http_route!="/healthz"}[15m]))) > 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: task-tracker answers slowly (95th percentile above 1 s)
+
+      - alert: TaskTrackerHeapAlmostFull
+        # What is left after a collection: the memory that is really needed (decision 34).
+        expr: |
+          sum(jvm_memory_used_after_last_gc_bytes{job=~"(.*/)?task-tracker", jvm_memory_type="heap"})
+            / sum(jvm_memory_limit_bytes{job=~"(.*/)?task-tracker", jvm_memory_type="heap"}) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: The Java heap of task-tracker is almost full

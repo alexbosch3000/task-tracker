@@ -14,6 +14,7 @@ One user today, a second separate instance for professional use later.
 | Why it is so | `docs/decisions.md` |
 | Structure | `docs/architecture.md` |
 | External calls | `docs/external-apis.md` |
+| Installation, backup, restore, alerts | `docs/installation.md`, `docs/operations.md` |
 | Shared conventions, NAS, reference code | Public repository [`alexbosch3000/tools`](https://github.com/alexbosch3000/tools): `docs/development/app-contract.md`, `docs/installation.md`, `docs/deployment.md`, `apps/family-hub`. Where it differs from this repository, this one wins |
 
 `reference/claude-widget/` is a working prototype. Take its rules and its number of taps, not its code structure. Where it differs from `docs/`, `docs/` wins.
@@ -46,7 +47,8 @@ One user today, a second separate instance for professional use later.
 
 ```bash
 make ci     # install, lint, test, audit, build. CI runs it, then `make smoke`. Needs Docker, Node.js and Java 25
-make smoke  # builds the image, then installs deploy/nas in an empty folder and checks it, hardening included
+make smoke  # builds the image, then installs deploy/nas in an empty folder and checks it: hardening, backup, restore, hourly check
+make observe  # the application with Grafana and its dashboard on port 3000, until Ctrl-C
 make lint   # both OpenAPI files and their examples, then Checkstyle
 make test   # test-db: all migrations and the rules of the model. test-backend: the Java tests. PostgreSQL 18 in Docker
 make build  # backend/target/task-tracker.jar

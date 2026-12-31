@@ -19,6 +19,7 @@ Only the latest commit on `main`, and the images built from it, receive fixes.
 | Known vulnerabilities in dependencies | `make audit`, part of `make ci` |
 | Known vulnerabilities in the image | Grype, job `image` of `.github/workflows/ci.yml`: fails on a high finding that has a fix |
 | Hardening of the containers and rights of the secrets | `make smoke`, same job |
+| Backups | Readable by root only, checked by `make smoke`. Encrypted before they leave the NAS: `docs/operations.md` |
 | Origin of the image | Signed provenance: `gh attestation verify oci://ghcr.io/alexbosch3000/task-tracker:sha-<commit> --owner alexbosch3000` |
 | Dependency, action and image updates | Dependabot, `.github/dependabot.yml` |
 

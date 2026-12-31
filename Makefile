@@ -8,7 +8,7 @@ IMAGE     := ghcr.io/alexbosch3000/task-tracker
 IMAGE_TAG ?= local
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint test test-db test-backend audit build run image image-run smoke ci clean
+.PHONY: help install lint test test-db test-backend audit build run image image-run observe smoke ci clean
 
 help: ## List available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -46,6 +46,9 @@ image: ## Build the container image (needs Docker)
 
 image-run: image ## Run the image as on the NAS, on ports 8080 and 8081, with a PostgreSQL that is erased at the end
 	IMAGE_TAG=$(IMAGE_TAG) scripts/smoke.sh run
+
+observe: image ## The same, with Grafana and the dashboard of the folder observability on http://127.0.0.1:3000
+	IMAGE_TAG=$(IMAGE_TAG) scripts/smoke.sh observe
 
 smoke: image ## Install the project of the NAS in an empty folder and check it, hardening included
 	IMAGE_TAG=$(IMAGE_TAG) scripts/smoke.sh check

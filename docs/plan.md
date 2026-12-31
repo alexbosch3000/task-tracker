@@ -102,11 +102,12 @@ An update stops the instance for a short time. Clients keep their commands meanw
 Done when: CI starts the Compose project on an empty folder and gets a ready instance. The part that needs the NAS is checked at the end of step 0.5.
 
 ### 0.5 Backup and monitoring
-- `scripts/backup.sh`: `pg_dump` inside the PostgreSQL container, run every day by the DSM Task Scheduler. 14 daily and 8 weekly copies kept.
+- Three scripts in `deploy/nas`, the folder that the installation and each update download: they always have the version of the image.
+- `backup.sh`: `pg_dump` inside the PostgreSQL container, run every day by the DSM Task Scheduler. 14 daily and 8 weekly copies kept.
 - Hyper Backup copies the `backups` folder off the NAS. The `data` folder is not a backup: a copy of a running database can be unusable.
 - `MASTER_KEY` is kept in a password manager, not in `backups`. Without it, the stored tokens cannot be read and each account is connected again.
-- `scripts/restore.sh`, and a CI job that restores a dump and compares row counts.
-- `scripts/check-instance.sh`: `/readyz`, last backup under 26 h old, disk under 80 % full. Run every hour by the Task Scheduler, which sends an email when it fails.
+- `restore.sh`. `make smoke`, already a required check, restores a dump and compares row counts.
+- `check-instance.sh`: `/readyz`, last backup under 26 h old, disk under 80 % full. Run every hour by the Task Scheduler, which sends an email when it fails.
 - Dashboard and alert rules kept as files, as in `family-hub`. No monitoring stack is installed for this step.
 
 Done when: you ran a restore on an empty database once, from the runbook, on the NAS; stopping PostgreSQL gives an email.

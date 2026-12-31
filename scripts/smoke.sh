@@ -2,20 +2,23 @@
 # Installs the project of deploy/nas in an empty folder, as on the NAS, with an image that is already built.
 #   smoke.sh check   starts it, checks it, removes it
 #   smoke.sh run     starts it on ports 8080 and 8081 until Ctrl-C, then removes it
+#   smoke.sh observe the same, with the dashboard of the folder observability on port 3000
 # The files belong to other users than yours: they are written and erased by a container, so sudo is not needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-mode="${1:?check or run}"
+mode="${1:?check, run or observe}"
 : "${IMAGE_TAG:?tag of the image to start}"
-if [[ "${mode}" == run ]]; then main=8080 admin=8081; else main=18085 admin=18086; fi
+if [[ "${mode}" == check ]]; then main=18085 admin=18086; else main=8080 admin=8081; fi
 
 postgres=$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' deploy/nas/docker-compose.yml)
 grep -qF "image: ${postgres}" backend/src/test/docker-compose.yml ||
   { echo "smoke: the tests and the NAS do not use the same image of PostgreSQL" >&2; exit 1; }
 
 folder=$(mktemp -d)
-compose() { docker compose --project-name "task-tracker-${mode}" --project-directory "${folder}" "$@"; }
+files=(--file "${folder}/docker-compose.yml")
+[[ "${mode}" != observe ]] || files+=(--file "${folder}/observability/docker-compose.yml")
+compose() { docker compose --project-name "task-tracker-${mode}" --project-directory "${folder}" "${files[@]}" "$@"; }
 as_root() { docker run --rm --network none --user 0 --volume "${folder}:/nas" --entrypoint sh "${postgres}" "$@"; }
 remove() {
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
@@ -24,13 +27,13 @@ remove() {
 trap remove EXIT
 
 cp -R deploy/nas/. "${folder}"
+[[ "${mode}" != observe ]] || cp -R observability "${folder}"
 sed -e "s/^IMAGE_TAG=.*/IMAGE_TAG=${IMAGE_TAG}/" -e "s/^HOST_PORT=.*/HOST_PORT=${main}/" \
   -e "s/^ADMIN_PORT=.*/ADMIN_PORT=${admin}/" deploy/nas/.env.example >"${folder}/.env"
 as_root /nas/prepare.sh
 
 status() { curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1$2" || true; }
-start() {
-  compose up --detach --quiet-pull
+wait_ready() {
   for _ in {1..60}; do
     [[ "$(status "${main}" /readyz)" != 200 ]] || return 0
     sleep 1
@@ -39,9 +42,11 @@ start() {
   echo "smoke: /readyz did not answer 200" >&2
   exit 1
 }
+start() { compose up --detach --quiet-pull && wait_ready; }
 start
 
-if [[ "${mode}" == run ]]; then
+if [[ "${mode}" != check ]]; then
+  [[ "${mode}" != observe ]] || echo "Grafana: http://127.0.0.1:3000 (admin, admin). The metrics come every 15 s."
   echo "http://127.0.0.1:${main}/readyz and http://127.0.0.1:${admin}/actuator/prometheus. Ctrl-C to stop."
   trap 'exit 0' INT
   compose logs --follow
@@ -116,6 +121,9 @@ compose down >/dev/null 2>&1
 as_root /nas/prepare.sh >/dev/null
 start
 expect "data kept by new containers"              1 sql "SELECT count(*) FROM app_user"
+
+# Backup, restore and hourly check, on this instance.
+. scripts/smoke-operations.sh
 
 ((failed == 0)) || { compose logs >&2; exit 1; }
 echo "smoke: ready"
