@@ -1,0 +1,84 @@
+# Runs task-tracker and its PostgreSQL on a Synology NAS (Container Manager).
+# Installation, update, rollback: docs/installation.md. Variables are read from .env, see .env.example.
+# Every path is relative to the folder of this file: /volume1/docker/volumes/task-tracker.
+name: task-tracker
+
+# Docker does not rotate the logs of a container by default: they would fill the volume.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  task-tracker:
+    image: ghcr.io/alexbosch3000/task-tracker:${IMAGE_TAG:-latest}
+    user: "${PUID:-1026}:${PGID:-100}"
+    restart: unless-stopped
+    ports:
+      # On the loopback address only: clients come through the DSM reverse proxy, in HTTPS (decision 33).
+      - "127.0.0.1:${HOST_PORT:-8085}:8080"
+      # /admin/v1 and /actuator, for scripts on the NAS. Never add a reverse proxy rule for this port.
+      - "127.0.0.1:${ADMIN_PORT:-8086}:8081"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${MEM_LIMIT:-512m}
+    pids_limit: 200
+    # The application finishes its requests within 30 s.
+    stop_grace_period: 35s
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/tasktracker
+      DATABASE_USER: tasktracker
+      DATABASE_PASSWORD_FILE: /run/secrets/database-password
+      MASTER_KEY_FILE: /run/secrets/master-key
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      ADMIN_SUBJECTS: ${ADMIN_SUBJECTS:-}
+      # Attaches the OpenTelemetry agent when it is set.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    volumes:
+      - ./secrets/database-password:/run/secrets/database-password:ro
+      - ./secrets/master-key:/run/secrets/master-key:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  postgres:
+    # Same image as backend/src/test/docker-compose.yml. A new major version needs a migration of the data.
+    image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    # The postgres user of the image, from the first start: no step runs as root.
+    user: "999:999"
+    # Otherwise a refused row is written in the log, with the title of the task (rule 6 of CLAUDE.md).
+    command: [postgres, -c, log_error_verbosity=terse]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=999,gid=999,mode=0775
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${POSTGRES_MEM_LIMIT:-256m}
+    pids_limit: 200
+    stop_grace_period: 1m
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/database-password
+    volumes:
+      - ./data:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ./secrets/database-password:/run/secrets/database-password:ro
+    healthcheck:
+      # Over TCP: the temporary server of the first start only listens on the Unix socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 2m
+    logging: *logging
