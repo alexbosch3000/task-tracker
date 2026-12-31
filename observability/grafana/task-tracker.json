@@ -432,7 +432,7 @@
     },
     {
       "type": "table",
-      "title": "Slowest traces",
+      "title": "Latest traces",
       "id": 11,
       "datasource": {
         "type": "tempo",
