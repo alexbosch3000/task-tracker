@@ -36,6 +36,7 @@ All those below were accepted on 2026-12-30.
 | 29 | The repository is public | Decision of the product owner. CodeQL, secret scanning and signed provenance are free, and the NAS downloads the image without a login. Nothing professional or personal is written in it | Private repository |
 | 30 | About 1 GB of RAM is made available on the NAS | Decision of the product owner. What has to stop, if anything, is decided from measures at step 0.4 | Buying memory, a smaller database engine |
 | 31 | Java types of the contract are written by hand and compared with it in tests. TypeScript types are generated. [Details](#decision-31-from-contract-to-code) | openapi-generator loses the fields of `create-task` without a warning. One mechanism for all Java types, no generator in the build | openapi-generator, openapi4j, a contract generated from the code, `Optional` for the fields of `update-task` |
+| 32 | `make audit` checks the Java dependencies with OSV-Scanner 2.8.1, on the CycloneDX list of what is shipped. Limit: high, as for npm | No account, and it fails when the vulnerability database cannot be reached. Cost: its version is updated by hand, Dependabot does not see it | The OSS Index plugin of `family-hub`: it needs an account, and gave `BUILD SUCCESS` without reaching its server. OWASP `dependency-check`: a copy of the whole NVD database on each machine |
 
 ## Decision 31: from contract to code
 

@@ -12,3 +12,4 @@ Ideas that are not in the plan. One line each, with the reason. Nothing here is 
 - Reminder in the evening when a task still runs.
 - Import of the history of the Claude widget, if step 6.2 is delayed.
 - One invalid command makes `POST /commands` answer 400 for the whole batch: no command gets an outcome, and the queue of the device stays blocked. To decide before step 1.4.
+- The OpenTelemetry agent exports the query text of each request (`url.query`, seen with version 2.34.0). `GET /tasks?q=` will put titles in the traces, against rule 6 of `CLAUDE.md`. To solve before step 1.5.

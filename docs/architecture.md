@@ -78,6 +78,26 @@ flowchart LR
   classDef generated stroke-dasharray: 4 4
 ```
 
+One application, two ports:
+
+```mermaid
+flowchart LR
+  c[Clients] --- p1[Port 8080: /v1, /healthz, /readyz]
+  a[Administrator, metrics] --- p2[Port 8081: /admin/v1, /actuator]
+  p1 --- s[One list of open paths for each port, the rest is refused]
+  p2 --- s
+  s --- app[Controllers of the packages]
+  app --- pool[Pool: 5 s at most for a query]
+  mig[Flyway, at the start: no time limit] --- pg[(PostgreSQL)]
+  pool --- pg
+```
+
+| Situation | Behaviour |
+|---|---|
+| Database absent at the start | Wait of 31 s, then the process stops with a message. The container is started again by Docker |
+| Database that stops or freezes later | `/readyz` gives 503 within seconds, `/healthz` stays at 200 |
+| Request without the OpenTelemetry agent | The application creates the trace id: same place in the logs and in `traceId` |
+
 ## Packages of the backend
 
 | Package | Content | May depend on |
@@ -92,3 +112,4 @@ flowchart LR
 | `platform` | Security, encryption, observability | nothing |
 
 A new feature is a new package. It reads the others through their public interface, never through their tables.
+`ModularityTest` checks this table: a new package declares what it may use in its `package-info.java`.
