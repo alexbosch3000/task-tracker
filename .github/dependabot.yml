@@ -1,4 +1,4 @@
-# Weekly dependency updates. An ecosystem is added with its first file (docker in step 0.4).
+# Weekly dependency updates.
 version: 2
 
 updates:
@@ -23,11 +23,28 @@ updates:
       maven-minor-and-patch:
         update-types: [minor, patch]
 
-  - package-ecosystem: docker-compose
-    # PostgreSQL of `make test`, read by the tests of the backend too.
-    directory: /backend/src/test
+  - package-ecosystem: docker
+    directory: /backend
     schedule:
       interval: weekly
+    groups:
+      java-images:
+        patterns: ['*']
+    ignore:
+      # The major version of Java is the one of .java-version and pom.xml: change the three together.
+      - dependency-name: eclipse-temurin
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker-compose
+    # The NAS and the tests use the same PostgreSQL: one pull request for both, `make smoke` refuses a difference.
+    directories:
+      - /backend/src/test
+      - /deploy/nas
+    schedule:
+      interval: weekly
+    groups:
+      postgres:
+        patterns: [postgres]
     ignore:
       # The major version is the one that runs on the NAS: change it on purpose, with a migration of the data.
       - dependency-name: postgres
