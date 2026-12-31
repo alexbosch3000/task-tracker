@@ -43,10 +43,11 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
 4. Check that no account of the NAS has the number of PostgreSQL.
 
    ```bash
-   grep -E '^[^:]*:[^:]*:999:' /etc/passwd /etc/group
+   grep -E '^[^:]*:[^:]*:999:' /etc/passwd
    ```
 
-   Expected: no line. If there is one, stop: this account could read the password of the database.
+   Expected: no line. If there is one, stop: this account could read and change the files of the database, in `data`.
+   A group with this number is no problem, such as `synopkgs`, the packages of DSM: `prepare.sh` closes `secrets` and `data` to it.
 
 5. Create the folder.
 
@@ -123,10 +124,10 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
 15. Check that DSM adds no other right. An access list of DSM is not shown by `ls`, except for the `+`.
 
     ```bash
-    sudo synoacltool -get secrets/master-key
+    for path in secrets secrets/master-key data; do sudo synoacltool -get "$path"; done
     ```
 
-    Expected: `It's Linux mode`. If it prints a list, stop and note it.
+    Expected: `It's Linux mode`, three times. If it prints a list, stop and note it.
 
 16. Copy the master key into your password manager. Without it, the tokens that the instance stores cannot be read again.
 

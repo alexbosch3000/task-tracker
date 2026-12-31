@@ -59,7 +59,7 @@ Installation, update and rollback: `installation.md`. Backup, restore and monito
 | File | Owner and rights | Read by |
 |---|---|---|
 | Folder `secrets` | root, 700 | No account of the NAS. Docker opens the files for the containers |
-| `secrets/database-password` | `PUID`, group 999, 440 | Both containers |
+| `secrets/database-password` | `PUID`, group 999, 440 | Both containers. The group 999 of the NAS is stopped by the folder only |
 | `secrets/master-key` | `PUID`, 400 | The application |
 | Folder `data` | 999, 700 | PostgreSQL |
 | Folder `backups` | root, 700, files 600 | The three scripts and Hyper Backup, which run as root. The dumps hold the titles of the tasks |

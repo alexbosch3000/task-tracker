@@ -95,6 +95,8 @@ expect "application reads both secrets"           "64 64" app sh -c 'echo $(wc -
 expect "PostgreSQL reads the password"            64 db sh -c 'wc -c </run/secrets/database-password'
 expect "PostgreSQL does not get the master key"   "*No such file*" db cat /run/secrets/master-key
 expect "folder secrets closed to the application's account" "*Permission denied*" in_folder 1026:100 master-key
+# On DSM, the packages are in a group that has the number of PostgreSQL.
+expect "folder secrets closed to the group 999"   "*Permission denied*" in_folder 1027:999 database-password
 expect "password refused to the group users"      "*Permission denied*" as_mounted 1027:100 database-password
 expect "master key refused to PostgreSQL"         "*Permission denied*" as_mounted 999:999 master-key
 
