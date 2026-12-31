@@ -12,4 +12,5 @@ if [ -n "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]; then
   set -- -javaagent:/otel/opentelemetry-javaagent.jar "$@"
 fi
 
-exec java -XX:MaxRAMPercentage=75 "$@" -jar /app/task-tracker.jar
+# Half of the memory limit for the heap. The rest of the JVM takes up to 206 MB with the agent: decision 34.
+exec java -XX:MaxRAMPercentage=50 "$@" -jar /app/task-tracker.jar

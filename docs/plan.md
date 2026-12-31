@@ -99,7 +99,7 @@ Follow `docs/installation.md` and `docs/deployment.md` of `tools`. Only the diff
 
 An update stops the instance for a short time. Clients keep their commands meanwhile and send them again.
 
-Done when: CI starts the Compose project on an empty folder and gets a ready instance; you installed it on the NAS, updated it, went back to the earlier `sha-` tag, and it came back alone after a restart of the NAS.
+Done when: CI starts the Compose project on an empty folder and gets a ready instance. The part that needs the NAS is checked at the end of step 0.5.
 
 ### 0.5 Backup and monitoring
 - `scripts/backup.sh`: `pg_dump` inside the PostgreSQL container, run every day by the DSM Task Scheduler. 14 daily and 8 weekly copies kept.
@@ -110,6 +110,7 @@ Done when: CI starts the Compose project on an empty folder and gets a ready ins
 - Dashboard and alert rules kept as files, as in `family-hub`. No monitoring stack is installed for this step.
 
 Done when: you ran a restore on an empty database once, from the runbook, on the NAS; stopping PostgreSQL gives an email.
+From step 0.4, with `installation.md`: you installed the instance on the NAS, updated it, went back to the earlier `sha-` tag, and it came back alone after a restart of the NAS.
 
 ---
 

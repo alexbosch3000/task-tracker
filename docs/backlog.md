@@ -12,4 +12,6 @@ Ideas that are not in the plan. One line each, with the reason. Nothing here is 
 - Reminder in the evening when a task still runs.
 - Import of the history of the Claude widget, if step 6.2 is delayed.
 - One invalid command makes `POST /commands` answer 400 for the whole batch: no command gets an outcome, and the queue of the device stays blocked. To decide before step 1.4.
+- The return address of OAuth needs the public address of the instance, which no setting gives and which is not read from headers (decision 33). To solve before step 2.2.
+- `MASTER_KEY` is 64 hexadecimal characters when `deploy/nas/prepare.sh` creates it, but the application accepts any text. To check at the start, from step 1.7.
 - The OpenTelemetry agent exports the query text of each request (`url.query`, seen with version 2.34.0). `GET /tasks?q=` will put titles in the traces, against rule 6 of `CLAUDE.md`. To solve before step 1.5.

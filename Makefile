@@ -1,8 +1,11 @@
 # Standard targets, from the app contract of https://github.com/alexbosch3000/tools (docs/development/app-contract.md).
-# Run `make help` to list them. CI runs `make ci` and nothing else.
+# Run `make help` to list them. CI runs `make ci` and `make smoke`, nothing else.
 
 TEST_DB := docker compose -f backend/src/test/docker-compose.yml -p task-tracker-test
 MVN     := backend/mvnw -B -ntp -f backend/pom.xml
+
+IMAGE     := ghcr.io/alexbosch3000/task-tracker
+IMAGE_TAG ?= local
 
 .DEFAULT_GOAL := help
 .PHONY: help install lint test test-db test-backend audit build run image image-run smoke ci clean
@@ -38,13 +41,14 @@ build: ## Build backend/target/task-tracker.jar
 run: ## Start the application on ports 8080 and 8081, with a PostgreSQL that is erased at the end (needs Docker)
 	$(MVN) spring-boot:test-run
 
-# The next three targets fail until their step: a success would claim that something was started or checked.
-image: ## Build the container image (from step 0.4)
-	@echo "No container image before step 0.4 of docs/plan.md" >&2; exit 1
+image: ## Build the container image (needs Docker)
+	docker build --platform linux/amd64 --provenance=false --build-arg VERSION=$(IMAGE_TAG) --tag $(IMAGE):$(IMAGE_TAG) backend
 
-image-run: image ## Run the image with production-like hardening (from step 0.4)
+image-run: image ## Run the image as on the NAS, on ports 8080 and 8081, with a PostgreSQL that is erased at the end
+	IMAGE_TAG=$(IMAGE_TAG) scripts/smoke.sh run
 
-smoke: image ## Check that the hardened image starts and answers (from step 0.4)
+smoke: image ## Install the project of the NAS in an empty folder and check it, hardening included
+	IMAGE_TAG=$(IMAGE_TAG) scripts/smoke.sh check
 
 ci: install lint test audit build ## Run the same checks as CI
 

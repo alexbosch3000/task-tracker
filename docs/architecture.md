@@ -28,14 +28,16 @@ flowchart TB
   ghcr[GHCR: image by sha tag] --- app
   subgraph nas[Synology NAS, DSM 7]
     proxy[DSM reverse proxy: HTTPS] --- app
+    script[Administrator over SSH] --- app
     subgraph compose[Compose project task-tracker]
-      app[Service task-tracker: port 8085, admin on 127.0.0.1 port 8086]
+      app[Service task-tracker: 127.0.0.1 port 8085, admin on 127.0.0.1 port 8086]
       pg[(Service postgres 18: no published port)]
       app --- pg
     end
     conf[File .env: settings, no secret] --- app
-    sec[Folder secrets: one file per value] --- app
-    sec --- pg
+    prep[Script prepare.sh] -.-> sec[Folder secrets: one file per value]:::generated
+    sec -- password and master key --- app
+    sec -- password --- pg
     pg --- data[Folder data]
     sched[DSM Task Scheduler] --- dump[Script backup.sh]
     dump --- pg
@@ -46,6 +48,14 @@ flowchart TB
 ```
 
 One container of each service. The professional instance can run elsewhere, with the same image (lot 5).
+Installation, update and rollback: `installation.md`.
+
+| File | Owner and rights | Read by |
+|---|---|---|
+| Folder `secrets` | root, 700 | No account of the NAS. Docker opens the files for the containers |
+| `secrets/database-password` | `PUID`, group 999, 440 | Both containers |
+| `secrets/master-key` | `PUID`, 400 | The application |
+| Folder `data` | 999, 700 | PostgreSQL |
 
 ## 3. Mechanism view
 
@@ -96,6 +106,8 @@ flowchart LR
 |---|---|
 | Database absent at the start | Wait of 31 s, then the process stops with a message. The container is started again by Docker |
 | Database that stops or freezes later | `/readyz` gives 503 within seconds, `/healthz` stays at 200 |
+| Image older than the schema | It starts, with a warning: each migration works with the previous version of the code |
+| `X-Forwarded-*` headers | Never read. The port of the socket tells the main API from the admin one |
 | Request without the OpenTelemetry agent | The application creates the trace id: same place in the logs and in `traceId` |
 
 ## Packages of the backend

@@ -32,21 +32,25 @@ public record Instance(ApplicationContext context) {
         return application.run(all.toArray(String[]::new));
     }
 
-    public HttpResponse<String> main(String method, String path) {
-        return call(0, method, path);
+    public HttpResponse<String> main(String method, String path, String... headers) {
+        return call(0, method, path, headers);
     }
 
-    public HttpResponse<String> admin(String method, String path) {
-        return call(1, method, path);
+    public HttpResponse<String> admin(String method, String path, String... headers) {
+        return call(1, method, path, headers);
     }
 
-    private HttpResponse<String> call(int connector, String method, String path) {
+    /** `headers`: a name, its value, the next name, and so on. */
+    private HttpResponse<String> call(int connector, String method, String path, String... headers) {
         var server = (TomcatWebServer) ((WebServerApplicationContext) context).getWebServer();
         int port = server.getTomcat().getService().findConnectors()[connector].getLocalPort();
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                .method(method, BodyPublishers.noBody()).timeout(Duration.ofSeconds(20)).build();
+                .method(method, BodyPublishers.noBody()).timeout(Duration.ofSeconds(20));
+        if (headers.length > 0) {
+            request.headers(headers);
+        }
         try {
-            return HTTP.send(request, BodyHandlers.ofString());
+            return HTTP.send(request.build(), BodyHandlers.ofString());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (InterruptedException e) {

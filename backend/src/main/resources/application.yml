@@ -5,6 +5,8 @@ app:
 
 server:
   port: 8080         # /v1, /healthz and /readyz
+  # X-Forwarded-* and Forwarded are never read (decision 33). Without this line, Spring Boot trusts them on Kubernetes.
+  forward-headers-strategy: none
 
 spring:
   application:
