@@ -37,6 +37,10 @@ All those below were accepted on 2026-12-30.
 | 30 | About 1 GB of RAM is made available on the NAS | Decision of the product owner. What has to stop, if anything, is decided from measures at step 0.4 | Buying memory, a smaller database engine |
 | 31 | Java types of the contract are written by hand and compared with it in tests. TypeScript types are generated. [Details](#decision-31-from-contract-to-code) | openapi-generator loses the fields of `create-task` without a warning. One mechanism for all Java types, no generator in the build | openapi-generator, openapi4j, a contract generated from the code, `Optional` for the fields of `update-task` |
 | 32 | `make audit` checks the Java dependencies with OSV-Scanner 2.8.1, on the CycloneDX list of what is shipped. Limit: high, as for npm | No account, and it fails when the vulnerability database cannot be reached. Cost: its version is updated by hand, Dependabot does not see it | The OSS Index plugin of `family-hub`: it needs an account, and gave `BUILD SUCCESS` without reaching its server. OWASP `dependency-check`: a copy of the whole NVD database on each machine |
+| 33 | On the NAS, both ports are published on `127.0.0.1` only. The application never reads `X-Forwarded-*` nor `Forwarded`. [Details](#decision-33-behind-the-reverse-proxy) | HTTPS is the only way in: no token crosses the local network in clear. Nothing needs these headers, and any client can write them | A port open on the local network, as in `family-hub`; `native` or `framework` headers of Spring Boot |
+| 34 | Half of the memory limit goes to the Java heap: 256 MB of 512. [Measures](#decision-34-memory) | At 75 %, the kernel kills the container as soon as the heap is full | 75 %, two values depending on the agent |
+| 35 | PostgreSQL runs as its own user, without a capability. The application owns its database without being a superuser | An injection or a stolen password gives neither the files nor the programs of the server. The first superuser of a server can never lose this right: to decide before the first installation | `POSTGRES_USER: tasktracker`, which makes a superuser |
+| 36 | The image that is published is the one that was checked and scanned: a second job of CI pushes the saved file | A new build can differ from the one that was checked. Only this job may write | A second build at the time of the push, as in `tools` |
 
 ## Decision 31: from contract to code
 
@@ -101,6 +105,36 @@ public sealed interface Command {
 - The proof used `MockMvc`: the whole application, without a network port.
 
 Proof: commit `13e3e70c7a`, folder `spike`, removed since. `git checkout 13e3e70c7a && spike/run.sh` runs it again. It needs Java 25, Maven and Node.js.
+
+## Decision 33: behind the reverse proxy
+
+| Need | Answer |
+|---|---|
+| Tell the admin port from the main one | `AdminPort` reads the port of the socket. No header can change it, whatever the setting: tried with the three strategies of Spring Boot |
+| Address of the client | Not used: no table and no log line holds it |
+| `Strict-Transport-Security` | Sent by the reverse proxy of DSM. The application only sees HTTP |
+| Public address, for the OAuth return address (step 2.2) | A setting, to add then. A header would let a client choose where the user is sent |
+
+- The setting `forward-headers-strategy: none` is written, because Spring Boot trusts these headers by itself on Kubernetes (lot 5).
+- Limit: with a Docker Engine older than 28, a machine of the same network segment can reach a port published on `127.0.0.1`
+  ([Docker documentation](https://docs.docker.com/engine/network/port-publishing/)). The admin port then shows health, version and metrics. The rest needs a token.
+
+## Decision 34: memory
+
+Measured on 2026-12-31 with the image of step 0.4: limit of 512 MB without swap, heap filled at the start (`AlwaysPreTouch`), then 50 connections
+on the health, metrics and refused paths.
+
+| Heap | Without the agent | With the agent |
+|---|---|---|
+| 75 % | killed | killed |
+| 65 % | 490 MB | |
+| 55 % | | 488 MB |
+| 50 % | 412 MB | 471 MB |
+| At rest, heap not filled | 176 MB | 263 MB |
+
+- Outside the heap, the JVM takes about 157 MB without the agent, and 206 to 215 MB with it.
+- PostgreSQL took 86 MB of its 256 during the same load.
+- Limit of the measure: the application has no feature yet. To measure again at the end of lot 1, and on the NAS one day after the installation.
 
 ## Assumptions
 

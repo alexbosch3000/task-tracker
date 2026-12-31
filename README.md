@@ -2,12 +2,13 @@
 
 Track the time spent on each task, with as few taps as possible, from a PC or a phone.
 
-Status: the backend starts, applies its migration and answers its health checks. It has no feature yet. The next step is in [docs/plan.md](docs/plan.md).
+Status: the backend starts, applies its migration and answers its health checks. Its image is ready for the NAS. It has no feature yet. The next step is in [docs/plan.md](docs/plan.md).
 
 | Folder | Content |
 |---|---|
 | `api/` | OpenAPI contracts: main API and admin API |
-| `backend/` | Java service and database migrations |
+| `backend/` | Java service, its image and the database migrations |
+| `deploy/nas/` | Docker Compose project for a Synology NAS: [installation](docs/installation.md) |
 | `docs/` | Plan, architecture, rules, decisions, external calls |
 | `reference/` | Prototype: the Claude widget and its tests |
 | `scripts/` | Checks that run on a PC and in CI |
@@ -18,6 +19,7 @@ Status: the backend starts, applies its migration and answers its health checks.
 make ci     # everything that CI runs
 make help   # each target alone
 make run    # ports 8080 and 8081, invented settings, a PostgreSQL that is erased at the end
+make smoke  # builds the image, installs the project of the NAS in an empty folder, checks it. In CI too
 node reference/claude-widget/logic.test.mjs reference/claude-widget/widget.js   # prototype, not in CI
 ```
 
@@ -34,13 +36,13 @@ Environment variables. The application stops at once, and names what is missing,
 | `DATABASE_URL` | mandatory | JDBC address, for example `jdbc:postgresql://postgres:5432/tasktracker` |
 | `DATABASE_USER` | mandatory | Owner of the database: it applies the migrations |
 | `DATABASE_PASSWORD` | mandatory | Or `DATABASE_PASSWORD_FILE`: path of a file that holds the password alone |
-| `MASTER_KEY` | mandatory | Or `MASTER_KEY_FILE`. Encrypts the secrets of the instance. Used from step 1.7 |
+| `MASTER_KEY` | mandatory | Or `MASTER_KEY_FILE`. 64 hexadecimal characters: 32 random bytes. Encrypts the secrets of the instance. Used from step 1.7 |
 | `OIDC_ISSUER` | mandatory | Identity provider. Used from step 1.1 |
 | `OIDC_CLIENT_ID` | mandatory | Same |
 | `ADMIN_SUBJECTS` | mandatory | Subjects that may call the admin API. Same |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | Attaches the OpenTelemetry agent. The other `OTEL_*` variables are those of the agent |
 
-When both are set, the file wins over the variable.
+When both are set, the file wins over the variable. The variables of the Compose project are in `deploy/nas/.env.example`.
 
 ## Endpoints
 
@@ -51,4 +53,4 @@ When both are set, the file wins over the variable.
 | 8081 | `/actuator/health/liveness`, `/actuator/health/readiness` | The same two, for the administrator |
 | 8081 | `/actuator/prometheus`, `/actuator/info` | Metrics, version |
 
-These paths need no token: do not publish port 8081. Everything else answers 401 until sign-in exists (step 1.1).
+These paths need no token: do not publish port 8081. The `X-Forwarded-*` headers are never read (decision 33). Everything else answers 401 until sign-in exists (step 1.1).

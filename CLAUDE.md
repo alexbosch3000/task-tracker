@@ -45,7 +45,8 @@ One user today, a second separate instance for professional use later.
 ## Commands
 
 ```bash
-make ci     # what CI runs: install, lint, test, audit, build. Needs Docker, Node.js and Java 25
+make ci     # install, lint, test, audit, build. CI runs it, then `make smoke`. Needs Docker, Node.js and Java 25
+make smoke  # builds the image, then installs deploy/nas in an empty folder and checks it, hardening included
 make lint   # both OpenAPI files and their examples, then Checkstyle
 make test   # test-db: all migrations and the rules of the model. test-backend: the Java tests. PostgreSQL 18 in Docker
 make build  # backend/target/task-tracker.jar
