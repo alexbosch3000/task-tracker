@@ -1,12 +1,13 @@
 # Installation on the NAS
 
 Installs, updates and rolls back the personal instance, with Container Manager on DSM 7. One command per step.
+Backup, restore and monitoring: [operations](operations.md).
 The shared prerequisites (Container Manager, SSH) are in [`tools`](https://github.com/alexbosch3000/tools/blob/main/docs/installation.md).
 
 | Item | Value |
 |---|---|
 | Folder | `/volume1/docker/volumes/task-tracker` |
-| Files from this repository | `deploy/nas`: `docker-compose.yml`, `.env.example`, `prepare.sh`, `initdb/10-owner.sql` |
+| Files from this repository | `deploy/nas`: `docker-compose.yml`, `.env.example`, `prepare.sh`, `backup.sh`, `restore.sh`, `check-instance.sh`, `initdb/10-owner.sql` |
 | Image | `ghcr.io/alexbosch3000/task-tracker:sha-<commit>`, public, `linux/amd64` |
 | Ports | 8085 (clients) and 8086 (administrator), both on `127.0.0.1` of the NAS only |
 | Memory limits | 512 MB for the application, 256 MB for PostgreSQL |
@@ -77,7 +78,7 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
    ls -A
    ```
 
-   Expected: `.env.example  docker-compose.yml  initdb  prepare.sh`.
+   Expected: `.env.example  backup.sh  check-instance.sh  docker-compose.yml  initdb  prepare.sh  restore.sh`.
 
 10. Create the settings.
 
@@ -175,6 +176,8 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
 
     Expected: an error, `Connection refused` or a timeout.
 
+Then schedule the [backup](operations.md#schedule-the-backup) and the [check](operations.md#schedule-the-check).
+
 After one day, run step 2 again and correct `MEM_LIMIT` and `POSTGRES_MEM_LIMIT` in `.env` if needed.
 
 ## Open to the clients, in HTTPS
@@ -204,7 +207,7 @@ No header has to be added to the rule: the application reads none of the `X-Forw
 
 ## Update
 
-The instance stops for less than a minute. Clients keep their commands meanwhile. From step 0.5 of the plan, make a backup first.
+The instance stops for less than a minute. Clients keep their commands meanwhile.
 
 1. Go into the folder.
 
@@ -218,19 +221,27 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
    grep ^IMAGE_TAG= .env
    ```
 
-3. Choose the new version.
+3. Make a backup, and note its name: it is the one to go back to.
+
+   ```bash
+   sudo sh backup.sh
+   ```
+
+   Expected: `backup: backups/task-tracker_...dump, <size> bytes, <n> dumps kept`.
+
+4. Choose the new version.
 
    ```bash
    SHA=<full commit id>
    ```
 
-4. Download its files. `.env`, `secrets` and `data` are not touched.
+5. Download its files. `.env`, `secrets`, `data` and `backups` are not touched.
 
    ```bash
    curl -fsSL "https://github.com/alexbosch3000/task-tracker/archive/${SHA}.tar.gz" | sudo tar -xz --strip-components=3 "task-tracker-${SHA}/deploy/nas"
    ```
 
-5. Read whether this version has settings that `.env` does not have.
+6. Read whether this version has settings that `.env` does not have.
 
    ```bash
    sudo diff .env.example .env
@@ -238,13 +249,13 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
 
    Expected: only the values that you changed. Copy a new line into `.env` when there is one.
 
-6. Set the version.
+7. Set the version.
 
    ```bash
    sudo sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-${SHA}/" .env
    ```
 
-7. Check the folders and the rights.
+8. Check the folders and the rights.
 
    ```bash
    sudo sh prepare.sh
@@ -252,19 +263,19 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
 
    Expected: `ready: data, secrets, backups`. An existing secret is kept.
 
-8. Download the images.
+9. Download the images.
 
    ```bash
    sudo docker compose pull
    ```
 
-9. Start the new version.
+10. Start the new version.
 
-   ```bash
-   sudo docker compose up -d
-   ```
+    ```bash
+    sudo docker compose up -d
+    ```
 
-10. Check that it is ready.
+11. Check that it is ready.
 
     ```bash
     curl http://127.0.0.1:8085/readyz
@@ -272,7 +283,7 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
 
     Expected: `{"status":"UP"}` within two minutes.
 
-11. Check which version runs.
+12. Check which version runs.
 
     ```bash
     sudo docker compose images
@@ -284,8 +295,15 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
 
 Follow the steps of [Update](#update), with the version noted at its step 2 as `SHA`, without the prefix `sha-`.
 
-This needs no restore for the version just before: each migration works with the previous version of the code. To go further back, restore
-the backup made before the update (step 0.5 of the plan).
+This needs no restore for the version just before: each migration works with the previous version of the code.
+
+To go further back, the database goes back too. Everything done since the backup is lost. At step 10, in place of `sudo docker compose up -d`:
+
+```bash
+sudo sh restore.sh --overwrite backups/<dump made before the update>
+```
+
+It starts the version of `.env`, which never meets the newer database.
 
 ## Restart of the NAS
 

@@ -2,14 +2,15 @@
 
 Track the time spent on each task, with as few taps as possible, from a PC or a phone.
 
-Status: the backend starts, applies its migration and answers its health checks. Its image is ready for the NAS. It has no feature yet. The next step is in [docs/plan.md](docs/plan.md).
+Status: the backend starts, applies its migration and answers its health checks. Its image is ready for the NAS, with its backup, its restore and an hourly check. It has no feature yet. The next step is in [docs/plan.md](docs/plan.md).
 
 | Folder | Content |
 |---|---|
 | `api/` | OpenAPI contracts: main API and admin API |
 | `backend/` | Java service, its image and the database migrations |
-| `deploy/nas/` | Docker Compose project for a Synology NAS: [installation](docs/installation.md) |
+| `deploy/nas/` | Docker Compose project for a Synology NAS: [installation](docs/installation.md), [operations](docs/operations.md) |
 | `docs/` | Plan, architecture, rules, decisions, external calls |
+| `observability/` | Grafana dashboard and Prometheus alert rules: [operations](docs/operations.md#dashboard-and-alerts) |
 | `reference/` | Prototype: the Claude widget and its tests |
 | `scripts/` | Checks that run on a PC and in CI |
 
@@ -19,7 +20,8 @@ Status: the backend starts, applies its migration and answers its health checks.
 make ci     # everything that CI runs
 make help   # each target alone
 make run    # ports 8080 and 8081, invented settings, a PostgreSQL that is erased at the end
-make smoke  # builds the image, installs the project of the NAS in an empty folder, checks it. In CI too
+make smoke  # builds the image, installs the project of the NAS in an empty folder, checks it, saves and restores it. In CI too
+make observe  # the application with Grafana and its dashboard on port 3000
 node reference/claude-widget/logic.test.mjs reference/claude-widget/widget.js   # prototype, not in CI
 ```
 

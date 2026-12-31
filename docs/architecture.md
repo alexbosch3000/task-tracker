@@ -39,16 +39,22 @@ flowchart TB
     sec -- password and master key --- app
     sec -- password --- pg
     pg --- data[Folder data]
-    sched[DSM Task Scheduler] --- dump[Script backup.sh]
+    sched[DSM Task Scheduler] --- dump[Script backup.sh, every day]
+    sched --- check[Script check-instance.sh, every hour]
     dump --- pg
     dump -.-> files[Folder backups]:::generated
-    files --- hyper[Hyper Backup: copy off the NAS]
+    files --- hyper[Hyper Backup: encrypted copy off the NAS]
+    files --- restore[Script restore.sh, by hand]
+    restore --- pg
+    check --- app
+    check --- files
+    check -.-> mail[Email, if there is a problem]:::generated
   end
   classDef generated stroke-dasharray: 4 4
 ```
 
 One container of each service. The professional instance can run elsewhere, with the same image (lot 5).
-Installation, update and rollback: `installation.md`.
+Installation, update and rollback: `installation.md`. Backup, restore and monitoring: `operations.md`.
 
 | File | Owner and rights | Read by |
 |---|---|---|
@@ -56,6 +62,7 @@ Installation, update and rollback: `installation.md`.
 | `secrets/database-password` | `PUID`, group 999, 440 | Both containers |
 | `secrets/master-key` | `PUID`, 400 | The application |
 | Folder `data` | 999, 700 | PostgreSQL |
+| Folder `backups` | root, 700, files 600 | The three scripts and Hyper Backup, which run as root. The dumps hold the titles of the tasks |
 
 ## 3. Mechanism view
 
@@ -107,6 +114,7 @@ flowchart LR
 | Database absent at the start | Wait of 31 s, then the process stops with a message. The container is started again by Docker |
 | Database that stops or freezes later | `/readyz` gives 503 within seconds, `/healthz` stays at 200 |
 | Image older than the schema | It starts, with a warning: each migration works with the previous version of the code |
+| Restore of a dump | The application is stopped. The dump fills a new database, which takes the name of the current one in one transaction |
 | `X-Forwarded-*` headers | Never read. The port of the socket tells the main API from the admin one |
 | Request without the OpenTelemetry agent | The application creates the trace id: same place in the logs and in `traceId` |
 
