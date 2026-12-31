@@ -29,8 +29,7 @@ sed -e "s/^IMAGE_TAG=.*/IMAGE_TAG=${IMAGE_TAG}/" -e "s/^HOST_PORT=.*/HOST_PORT=$
 as_root /nas/prepare.sh
 
 status() { curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1$2" || true; }
-start() {
-  compose up --detach --quiet-pull
+wait_ready() {
   for _ in {1..60}; do
     [[ "$(status "${main}" /readyz)" != 200 ]] || return 0
     sleep 1
@@ -39,6 +38,7 @@ start() {
   echo "smoke: /readyz did not answer 200" >&2
   exit 1
 }
+start() { compose up --detach --quiet-pull && wait_ready; }
 start
 
 if [[ "${mode}" == run ]]; then
@@ -116,6 +116,9 @@ compose down >/dev/null 2>&1
 as_root /nas/prepare.sh >/dev/null
 start
 expect "data kept by new containers"              1 sql "SELECT count(*) FROM app_user"
+
+# Backup, restore and hourly check, on this instance.
+. scripts/smoke-operations.sh
 
 ((failed == 0)) || { compose logs >&2; exit 1; }
 echo "smoke: ready"
