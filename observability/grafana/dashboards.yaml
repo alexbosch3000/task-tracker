@@ -1,0 +1,9 @@
+# Loads the dashboard of task-tracker into the image otel-lgtm.
+apiVersion: 1
+providers:
+  - name: task-tracker
+    type: file
+    disableDeletion: true
+    options:
+      path: /otel-lgtm/grafana/conf/provisioning/dashboards/custom
+      foldersFromFilesStructure: false

@@ -1,0 +1,18 @@
+# Adds Grafana, Prometheus, Loki and Tempo, in one container, to the project of deploy/nas. On a PC only: `make observe`.
+# Nothing of this folder is installed on the NAS. Every path is relative to the folder where scripts/smoke.sh installs the project.
+services:
+  lgtm:
+    image: grafana/otel-lgtm:0.39.0@sha256:4c8056c9c05fcb3c8fd93800e85334bfd79b4d0271b47a54a121a64af41fe1fe
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana/conf/provisioning/dashboards/custom/task-tracker.json
+    volumes:
+      - ./observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./observability/grafana/task-tracker.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/task-tracker.json:ro
+
+  task-tracker:
+    environment:
+      # Setting the endpoint attaches the OpenTelemetry agent (backend/docker-entrypoint.sh).
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
