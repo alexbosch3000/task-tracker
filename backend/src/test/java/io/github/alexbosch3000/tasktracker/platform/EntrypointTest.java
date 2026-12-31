@@ -39,7 +39,7 @@ class EntrypointTest {
 
     @Test
     void withoutAnEndpointThereIsNoAgent() throws Exception {
-        assertThat(run(Map.of())).contains("-jar /app/task-tracker.jar").doesNotContain("javaagent")
+        assertThat(run(Map.of())).startsWith("-XX:MaxRAMPercentage=50 -jar /app/task-tracker.jar")
                 .contains("service= trace=\n");
         assertThat(run(Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", ""))).doesNotContain("javaagent");
     }
@@ -47,7 +47,7 @@ class EntrypointTest {
     @Test
     void withAnEndpointTheAgentIsAttached() throws Exception {
         assertThat(run(Map.of("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector.example.org:4318")))
-                .contains("-javaagent:/otel/opentelemetry-javaagent.jar -jar /app/task-tracker.jar")
+                .startsWith("-XX:MaxRAMPercentage=50 -javaagent:/otel/opentelemetry-javaagent.jar -jar /app/")
                 .contains("service=task-tracker trace=trace.id");
     }
 }
