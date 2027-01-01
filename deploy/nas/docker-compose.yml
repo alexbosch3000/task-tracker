@@ -1,6 +1,7 @@
 # Runs task-tracker and its PostgreSQL on a Synology NAS (Container Manager).
 # Installation, update, rollback: docs/installation.md. Variables are read from .env, see .env.example.
-# Every path is relative to the folder of this file: /volume1/docker/volumes/task-tracker.
+# The inputs (settings, secrets, scripts) are beside this file, in /volume1/docker/projets/task-tracker.
+# The state is in VOLUMES_DIR. No default value: PostgreSQL would start on an empty folder, and the data would seem lost.
 name: task-tracker
 
 # Docker does not rotate the logs of a container by default: they would fill the volume.
@@ -71,7 +72,7 @@ services:
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/database-password
     volumes:
-      - ./data:/var/lib/postgresql
+      - ${VOLUMES_DIR:?missing in .env, see .env.example}/data:/var/lib/postgresql
       - ./initdb:/docker-entrypoint-initdb.d:ro
       - ./secrets/database-password:/run/secrets/database-password:ro
     healthcheck:

@@ -6,7 +6,8 @@ The shared prerequisites (Container Manager, SSH) are in [`tools`](https://githu
 
 | Item | Value |
 |---|---|
-| Folder | `/volume1/docker/volumes/task-tracker` |
+| Project folder, the inputs | `/volume1/docker/projets/task-tracker`: the files below, `.env`, `secrets` |
+| Volumes folder, the state | `/volume1/docker/volumes/task-tracker`: `data` (PostgreSQL), `backups` (the dumps). `VOLUMES_DIR` in `.env` |
 | Files from this repository | `deploy/nas`: `docker-compose.yml`, `.env.example`, `prepare.sh`, `backup.sh`, `restore.sh`, `check-instance.sh`, `initdb/10-owner.sql` |
 | Image | `ghcr.io/alexbosch3000/task-tracker:sha-<commit>`, public, `linux/amd64` |
 | Ports | 8085 (clients) and 8086 (administrator), both on `127.0.0.1` of the NAS only |
@@ -49,16 +50,16 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
    Expected: no line. If there is one, stop: this account could read and change the files of the database, in `data`.
    A group with this number is no problem, such as `synopkgs`, the packages of DSM: `prepare.sh` closes `secrets` and `data` to it.
 
-5. Create the folder.
+5. Create both folders.
 
    ```bash
-   sudo mkdir -p /volume1/docker/volumes/task-tracker
+   sudo mkdir -p /volume1/docker/projets/task-tracker /volume1/docker/volumes/task-tracker
    ```
 
-6. Go into it. Every later command runs from there.
+6. Go into the project folder. Every later command runs from there.
 
    ```bash
-   cd /volume1/docker/volumes/task-tracker
+   cd /volume1/docker/projets/task-tracker
    ```
 
 7. Choose the version: the full commit id of a `sha-` tag of the package page.
@@ -105,7 +106,8 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
     sudo sh prepare.sh
     ```
 
-    Expected: `created secrets/database-password`, `created secrets/master-key`, then `ready: data, secrets, backups`.
+    Expected: `created secrets/database-password`, `created secrets/master-key`, then
+    `ready: secrets here, data and backups in /volume1/docker/volumes/task-tracker`.
 
 14. Check who can read the secrets.
 
@@ -124,7 +126,7 @@ Before the first step: the package is public (GitHub → Packages → `task-trac
 15. Check that DSM adds no other right. An access list of DSM is not shown by `ls`, except for the `+`.
 
     ```bash
-    for path in secrets secrets/master-key data; do sudo synoacltool -get "$path"; done
+    for path in secrets secrets/master-key /volume1/docker/volumes/task-tracker/data; do sudo synoacltool -get "$path"; done
     ```
 
     Expected: `It's Linux mode`, three times. If it prints a list, stop and note it.
@@ -210,10 +212,10 @@ No header has to be added to the rule: the application reads none of the `X-Forw
 
 The instance stops for less than a minute. Clients keep their commands meanwhile.
 
-1. Go into the folder.
+1. Go into the project folder.
 
    ```bash
-   cd /volume1/docker/volumes/task-tracker
+   cd /volume1/docker/projets/task-tracker
    ```
 
 2. Note the version that runs: it is the one to go back to.
@@ -222,13 +224,13 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
    grep ^IMAGE_TAG= .env
    ```
 
-3. Make a backup, and note its name: it is the one to go back to.
+3. Make a backup, and note its path: it is the one to go back to.
 
    ```bash
    sudo sh backup.sh
    ```
 
-   Expected: `backup: backups/task-tracker_...dump, <size> bytes, <n> dumps kept`.
+   Expected: `backup: /volume1/docker/volumes/task-tracker/backups/task-tracker_...dump, <size> bytes, <n> dumps kept`.
 
 4. Choose the new version.
 
@@ -236,7 +238,7 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
    SHA=<full commit id>
    ```
 
-5. Download its files. `.env`, `secrets`, `data` and `backups` are not touched.
+5. Download its files. `.env`, `secrets` and the volumes folder are not touched.
 
    ```bash
    curl -fsSL "https://github.com/alexbosch3000/task-tracker/archive/${SHA}.tar.gz" | sudo tar -xz --strip-components=3 "task-tracker-${SHA}/deploy/nas"
@@ -262,7 +264,7 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
    sudo sh prepare.sh
    ```
 
-   Expected: `ready: data, secrets, backups`. An existing secret is kept.
+   Expected: `ready: secrets here, data and backups in ...`. An existing secret is kept.
 
 9. Download the images.
 
@@ -296,12 +298,15 @@ The instance stops for less than a minute. Clients keep their commands meanwhile
 
 Follow the steps of [Update](#update), with the version noted at its step 2 as `SHA`, without the prefix `sha-`.
 
+A version whose `docker-compose.yml` has no `VOLUMES_DIR` (before 2027) looks for the database in the project folder, and would start on an
+empty one. For such a version, skip step 5: the files that are there start its image too.
+
 This needs no restore for the version just before: each migration works with the previous version of the code.
 
 To go further back, the database goes back too. Everything done since the backup is lost. At step 10, in place of `sudo docker compose up -d`:
 
 ```bash
-sudo sh restore.sh --overwrite backups/<dump made before the update>
+sudo sh restore.sh --overwrite <path of the dump made before the update>
 ```
 
 It starts the version of `.env`, which never meets the newer database.
@@ -338,6 +343,7 @@ Read the log first: `sudo docker compose logs --tail 50`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `required variable VOLUMES_DIR is missing a value` | `.env` is older than this version | Copy the line from `.env.example` |
 | `Mandatory settings are missing` | A setting is empty in `.env` | Give it a value, then `sudo docker compose up -d` |
 | `cannot be read (AccessDeniedException)` | `PUID` changed, or DSM gave its own rights to the file | `sudo sh prepare.sh`, then `sudo docker compose up -d` |
 | `password authentication failed` | `secrets/database-password` was replaced after the first start: PostgreSQL keeps the first one | Put the first one back |

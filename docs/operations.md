@@ -2,11 +2,13 @@
 
 Backup, restore and monitoring of the personal instance, once it is installed ([installation](installation.md)). One command per step.
 
-Every command runs from the folder of the instance:
+Every command runs from the project folder:
 
 ```bash
-cd /volume1/docker/volumes/task-tracker
+cd /volume1/docker/projets/task-tracker
 ```
+
+The dumps are in the volumes folder: `/volume1/docker/volumes/task-tracker/backups`.
 
 | Script, in `deploy/nas` | Run by | Role |
 |---|---|---|
@@ -46,12 +48,12 @@ The whole database: titles, descriptions, notes, sessions, commands, audit trail
    sudo sh backup.sh
    ```
 
-   Expected: `backup: backups/task-tracker_<year>-W<week>_<date>T<time>Z.dump, <size> bytes, 1 dumps kept`.
+   Expected: `backup: /volume1/docker/volumes/task-tracker/backups/task-tracker_<year>-W<week>_<date>T<time>Z.dump, <size> bytes, 1 dumps kept`.
 
 2. Check who can read it.
 
    ```bash
-   sudo ls -lan backups
+   sudo ls -lan /volume1/docker/volumes/task-tracker/backups
    ```
 
    Expected: `drwx------ ... 0 0 ... .`, then `-rw------- 1 0 0 ... task-tracker_...dump`, without a `+` after the rights.
@@ -59,7 +61,7 @@ The whole database: titles, descriptions, notes, sessions, commands, audit trail
 3. Check that DSM adds no other right.
 
    ```bash
-   sudo synoacltool -get backups
+   sudo synoacltool -get /volume1/docker/volumes/task-tracker/backups
    ```
 
    Expected: `It's Linux mode`. If it prints a list, stop and note it.
@@ -71,14 +73,14 @@ The whole database: titles, descriptions, notes, sessions, commands, audit trail
 8. Task Settings, user-defined script:
 
    ```bash
-   sh /volume1/docker/volumes/task-tracker/backup.sh
+   sh /volume1/docker/projets/task-tracker/backup.sh
    ```
 
 9. Select the task, then Run.
 10. Check that it made a second dump.
 
     ```bash
-    sudo ls backups
+    sudo ls /volume1/docker/volumes/task-tracker/backups
     ```
 
     Expected: two files.
@@ -98,7 +100,7 @@ The whole database: titles, descriptions, notes, sessions, commands, audit trail
 4. Task Settings: the same two options for the email, and this script:
 
    ```bash
-   sh /volume1/docker/volumes/task-tracker/check-instance.sh
+   sh /volume1/docker/projets/task-tracker/check-instance.sh
    ```
 
 5. Stop PostgreSQL, to see a real problem.
@@ -137,7 +139,7 @@ In Hyper Backup, create a task:
 1. Destination: outside of the NAS.
 2. Folder: `docker/volumes/task-tracker/backups` only.
    - Not `data`: a copy of a running database can be unusable.
-   - Not `secrets`: the master key must not travel with the tokens that it protects.
+   - Not `docker/projets`, which holds `secrets`: the master key must not travel with the tokens that it protects.
 3. Enable the client-side encryption: the dumps hold the titles of your tasks. Choose it now: it cannot be disabled later, nor its password changed.
 4. Copy the password and the key file into your password manager. Without them, this copy cannot be read.
 5. Schedule: every day at 03:30, after the backup.
@@ -172,21 +174,21 @@ Steps:
 1. Choose the dump.
 
    ```bash
-   sudo ls backups
+   sudo ls /volume1/docker/volumes/task-tracker/backups
    ```
 
 2. Restore it.
 
    ```bash
-   sudo sh restore.sh backups/<dump>
+   sudo sh restore.sh /volume1/docker/volumes/task-tracker/backups/<dump>
    ```
 
-   Expected: the number of rows of each table, then `restore: backups/<dump> is restored, the application is ready`.
+   Expected: the number of rows of each table, then `restore: ...<dump> is restored, the application is ready`.
 
 3. Only if the answer is `the current database holds data`, and if you want to replace this data:
 
    ```bash
-   sudo sh restore.sh --overwrite backups/<dump>
+   sudo sh restore.sh --overwrite /volume1/docker/volumes/task-tracker/backups/<dump>
    ```
 
 4. Once you are sure, erase the former database. It holds the titles of your tasks too.
@@ -214,16 +216,16 @@ and the next one needs `--overwrite`.
    sudo sh backup.sh
    ```
 
-3. Note its name.
+3. Note its path.
 
    ```bash
-   DUMP=$(sudo ls backups | tail -n 1)
+   DUMP=/volume1/docker/volumes/task-tracker/backups/$(sudo ls /volume1/docker/volumes/task-tracker/backups | tail -n 1)
    ```
 
 4. Try to restore it while the row is there.
 
    ```bash
-   sudo sh restore.sh "backups/${DUMP}"
+   sudo sh restore.sh "${DUMP}"
    ```
 
    Expected: `restore: the current database holds data, nothing was changed. ...`
@@ -239,7 +241,7 @@ and the next one needs `--overwrite`.
 6. Restore.
 
    ```bash
-   sudo sh restore.sh "backups/${DUMP}"
+   sudo sh restore.sh "${DUMP}"
    ```
 
    Expected: `app_user 1` in the list, then `... is restored, the application is ready`.
@@ -285,7 +287,7 @@ You need a dump, from Hyper Backup, and the master key, from the password manage
 
    Expected: `64`.
 
-6. Copy the dump into `backups`.
+6. Copy the dump into `/volume1/docker/volumes/task-tracker/backups`.
 7. Follow the installation from step 14 to the end.
 8. [Restore](#restore) the dump. The database is empty: `--overwrite` is not needed.
 

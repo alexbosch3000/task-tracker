@@ -7,6 +7,11 @@ PATH="${PATH}:/usr/local/bin"
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "check: run it with sudo" >&2; exit 1; }
 
+volumes=$(sed -n 's/^VOLUMES_DIR=\(\/[^[:space:]]*\)[[:space:]]*$/\1/p' .env)
+backups="${volumes}/backups"
+[ -d "${backups}" ] ||
+  { echo "PROBLEM: no folder backups in VOLUMES_DIR of .env. ACTION: correct .env, then sudo sh prepare.sh"; exit 1; }
+
 failed=0
 problem() { echo "PROBLEM: $1. ACTION: $2"; failed=1; }
 
@@ -28,12 +33,12 @@ until answer=$(probe); do
 done
 
 # shellcheck disable=SC2010 # these names have no special character
-last=$(ls backups | grep '^task-tracker_.*\.dump$' | sort | tail -n 1)
-if [ -z "$(find backups -name 'task-tracker_*.dump' -mmin -1560)" ]; then
+last=$(ls "${backups}" | grep '^task-tracker_.*\.dump$' | sort | tail -n 1)
+if [ -z "$(find "${backups}" -name 'task-tracker_*.dump' -mmin -1560)" ]; then
   problem "no backup for 26 hours, the last one is ${last:-missing}" "sudo sh backup.sh, and read its message"
 fi
 
-used=$(df -P . | awk 'NR == 2 { print $5 + 0 }')
+used=$(df -P "${volumes}" | awk 'NR == 2 { print $5 + 0 }')
 if [ "${used}" -ge 80 ]; then
   problem "the disk is ${used} % full" "make room with Storage Manager. Old images: sudo docker image ls"
 fi

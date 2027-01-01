@@ -91,7 +91,8 @@ Follow `docs/installation.md` and `docs/deployment.md` of `tools`. Only the diff
 - `deploy/nas/docker-compose.yml` and `.env.example`, in the style of `family-hub`: `PUID:PGID`, no capability, `no-new-privileges`, `mem_limit`, log rotation, `unless-stopped`.
 - Add the `Dockerfile` (`docker`) and the Compose file of the NAS (`docker-compose`) to `.github/dependabot.yml`.
 - Two services: `task-tracker` and `postgres:18`, pinned by digest. PostgreSQL publishes no port. Its data is mounted on `/var/lib/postgresql`: the path changed in version 18.
-- Folder `/volume1/docker/volumes/task-tracker`: `data`, `secrets`, `backups`. No secret in `.env`.
+- Two folders, unlike `tools`: `/volume1/docker/projets/task-tracker` for the inputs (Compose file, scripts, `.env`, `secrets`),
+  `/volume1/docker/volumes/task-tracker` for the state (`data`, `backups`). No secret in `.env`.
 - `HOST_PORT` 8085, since `tools` uses 8080 to 8084. The admin port is published on `127.0.0.1:8086` only: admin scripts run on the NAS, over SSH.
 - HTTPS by the DSM reverse proxy, for port 8085 only.
 - Memory: start with 512 MB for the application and 256 MB for PostgreSQL. Before the installation, run `free -m` and `sudo docker stats --no-stream`:
