@@ -469,8 +469,15 @@ components:
   securitySchemes:
     oidc:
       type: openIdConnect
-      description: Bearer access token. Clients use the authorization code flow with PKCE.
-      openIdConnectUrl: https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration
+      description: |
+        Bearer access token. Clients use the authorization code flow with PKCE.
+
+        An instance accepts one issuer, and it is never `common`. The address below is the one of the personal Microsoft accounts,
+        for the personal instance. An instance for a company has the address of that company.
+
+        Scopes to request: `openid profile api://{client id}/access_as_user`, with the client id of the instance. A token without
+        `access_as_user`, such as an ID token, is refused.
+      openIdConnectUrl: https://login.microsoftonline.com/consumers/v2.0/.well-known/openid-configuration
 
   parameters:
     CommandId: { name: commandId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -483,7 +490,7 @@ components:
 
   responses:
     BadRequest: { description: The request does not follow this contract, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-    Unauthorized: { description: Token missing or expired, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unauthorized: { description: 'Token missing or expired, or token or account that this instance does not accept', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     NotFound: { description: 'Unknown, or not yours', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     ProviderFailure: { description: The external tool did not answer, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
 

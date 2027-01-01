@@ -16,6 +16,7 @@ info:
 
     Values needed before the application can start stay in the environment, and are not editable by API:
     `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`, `MASTER_KEY`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `ADMIN_SUBJECTS`.
+    `USER_SUBJECTS` stays there too, and is optional: the accounts that may use the main API without being administrators.
 servers:
   - url: https://{host}/admin/v1
     description: One address per instance
@@ -273,11 +274,12 @@ components:
   securitySchemes:
     oidc:
       type: openIdConnect
-      openIdConnectUrl: https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration
+      description: The same access token as for the main API. One issuer for each instance, never `common`. Scopes in `openapi.yaml`
+      openIdConnectUrl: https://login.microsoftonline.com/consumers/v2.0/.well-known/openid-configuration
 
   responses:
     BadRequest: { description: The request does not follow this contract, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
-    Unauthorized: { description: Token missing or expired, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+    Unauthorized: { description: 'Token missing or expired, or token or account that this instance does not accept', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Forbidden: { description: Not an administrator, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     NotFound: { description: Unknown, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
     Changed: { description: Changed by someone else since it was read, content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
