@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the project of deploy/nas in an empty folder, as on the NAS, with an image that is already built.
+# Installs the project of deploy/nas in two empty folders, project and volumes, as on the NAS, with an image that is already built.
 #   smoke.sh check   starts it, checks it, removes it
 #   smoke.sh run     starts it on ports 8080 and 8081 until Ctrl-C, then removes it
 #   smoke.sh observe the same, with the dashboard of the folder observability on port 3000
@@ -16,21 +16,23 @@ grep -qF "image: ${postgres}" backend/src/test/docker-compose.yml ||
   { echo "smoke: the tests and the NAS do not use the same image of PostgreSQL" >&2; exit 1; }
 
 folder=$(mktemp -d)
-files=(--file "${folder}/docker-compose.yml")
-[[ "${mode}" != observe ]] || files+=(--file "${folder}/observability/docker-compose.yml")
-compose() { docker compose --project-name "task-tracker-${mode}" --project-directory "${folder}" "${files[@]}" "$@"; }
-as_root() { docker run --rm --network none --user 0 --volume "${folder}:/nas" --entrypoint sh "${postgres}" "$@"; }
+project="${folder}/project" volumes="${folder}/volumes"
+files=(--file "${project}/docker-compose.yml")
+[[ "${mode}" != observe ]] || files+=(--file "${project}/observability/docker-compose.yml")
+compose() { docker compose --project-name "task-tracker-${mode}" --project-directory "${project}" "${files[@]}" "$@"; }
+as_root() { docker run --rm --network none --user 0 --volume "${folder}:${folder}" --entrypoint sh "${postgres}" "$@"; }
 remove() {
   compose down --volumes --timeout 5 >/dev/null 2>&1 || true
-  as_root -c 'find /nas -mindepth 1 -delete' && rmdir "${folder}"
+  as_root -c "find '${folder}' -mindepth 1 -delete" && rmdir "${folder}"
 }
 trap remove EXIT
 
-cp -R deploy/nas/. "${folder}"
-[[ "${mode}" != observe ]] || cp -R observability "${folder}"
+mkdir "${project}" "${volumes}"
+cp -R deploy/nas/. "${project}"
+[[ "${mode}" != observe ]] || cp -R observability "${project}"
 sed -e "s/^IMAGE_TAG=.*/IMAGE_TAG=${IMAGE_TAG}/" -e "s/^HOST_PORT=.*/HOST_PORT=${main}/" \
-  -e "s/^ADMIN_PORT=.*/ADMIN_PORT=${admin}/" deploy/nas/.env.example >"${folder}/.env"
-as_root /nas/prepare.sh
+  -e "s/^ADMIN_PORT=.*/ADMIN_PORT=${admin}/" -e "s|^VOLUMES_DIR=.*|VOLUMES_DIR=${volumes}|" deploy/nas/.env.example >"${project}/.env"
+as_root "${project}/prepare.sh"
 
 status() { curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$1$2" || true; }
 wait_ready() {
@@ -74,10 +76,16 @@ ports() { docker inspect -f '{{range $k, $v := .NetworkSettings.Ports}}{{range $
 # privileges <service>: capabilities that the first process could ever get (CapBnd), and no-new-privileges.
 privileges() { compose exec -T "$1" sh -c "awk '/^(CapBnd|NoNewPrivs)/{print \$2}' /proc/1/status" | xargs; }
 # An account of the NAS that looks into the folder, then a container that is given the file itself.
-in_folder() { docker run --rm --network none --user "$1" --volume "${folder}/secrets:/secrets:ro" --entrypoint cat "${postgres}" "/secrets/$2"; }
-as_mounted() { docker run --rm --network none --user "$1" --volume "${folder}/secrets/$2:/secret:ro" --entrypoint cat "${postgres}" /secret; }
+in_folder() { docker run --rm --network none --user "$1" --volume "${project}/secrets:/secrets:ro" --entrypoint cat "${postgres}" "/secrets/$2"; }
+as_mounted() { docker run --rm --network none --user "$1" --volume "${project}/secrets/$2:/secret:ro" --entrypoint cat "${postgres}" /secret; }
+names() { (shopt -s dotglob && cd "$1" && printf '%s\n' *); }
+added_to_project() { grep -vxFf <(names deploy/nas) <(names "${project}") | xargs; }
+state_folders() { names "${volumes}" | xargs; }
 logs_with() { compose logs 2>&1 | grep -cF -- "$1"; }
 
+expect "project folder: inputs only"              ".env secrets" added_to_project
+expect "volumes folder: the state only"           "backups data" state_folders
+expect "no start without VOLUMES_DIR"             "*VOLUMES_DIR*missing in .env*" compose --env-file /dev/null config
 expect "main port: health"                        200 status "${main}" /healthz
 expect "main port: metrics refused"               401 status "${main}" /actuator/prometheus
 expect "admin port: metrics"                      200 status "${admin}" /actuator/prometheus
@@ -120,7 +128,7 @@ compose stop >/dev/null 2>&1
 expect "application: clean stop"                  143 docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq task-tracker)"
 expect "PostgreSQL: clean stop"                   0 docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq postgres)"
 compose down >/dev/null 2>&1
-as_root /nas/prepare.sh >/dev/null
+as_root "${project}/prepare.sh" >/dev/null
 start
 expect "data kept by new containers"              1 sql "SELECT count(*) FROM app_user"
 

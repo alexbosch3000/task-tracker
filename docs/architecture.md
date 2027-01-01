@@ -29,22 +29,32 @@ flowchart TB
   subgraph nas[Synology NAS, DSM 7]
     proxy[DSM reverse proxy: HTTPS] --- app
     script[Administrator over SSH] --- app
+    subgraph project[Project folder: the inputs]
+      conf[File .env: settings, no secret]
+      prep[Script prepare.sh] -.-> sec[Folder secrets: one file per value]:::generated
+      dump[Script backup.sh, every day]
+      check[Script check-instance.sh, every hour]
+      restore[Script restore.sh, by hand]
+    end
+    subgraph volumes[Volumes folder: the state]
+      data[Folder data]
+      files[Folder backups]:::generated
+    end
     subgraph compose[Compose project task-tracker]
       app[Service task-tracker: 127.0.0.1 port 8085, admin on 127.0.0.1 port 8086]
       pg[(Service postgres 18: no published port)]
       app --- pg
     end
-    conf[File .env: settings, no secret] --- app
-    prep[Script prepare.sh] -.-> sec[Folder secrets: one file per value]:::generated
+    conf --- app
     sec -- password and master key --- app
     sec -- password --- pg
-    pg --- data[Folder data]
-    sched[DSM Task Scheduler] --- dump[Script backup.sh, every day]
-    sched --- check[Script check-instance.sh, every hour]
+    pg --- data
+    sched[DSM Task Scheduler] --- dump
+    sched --- check
     dump --- pg
-    dump -.-> files[Folder backups]:::generated
+    dump -.-> files
     files --- hyper[Hyper Backup: encrypted copy off the NAS]
-    files --- restore[Script restore.sh, by hand]
+    files --- restore
     restore --- pg
     check --- app
     check --- files
@@ -55,6 +65,9 @@ flowchart TB
 
 One container of each service. The professional instance can run elsewhere, with the same image (lot 5).
 Installation, update and rollback: `installation.md`. Backup, restore and monitoring: `operations.md`.
+
+The project folder is `/volume1/docker/projets/task-tracker`, the volumes folder `/volume1/docker/volumes/task-tracker` (`VOLUMES_DIR`).
+Only the volumes folder changes while the instance runs.
 
 | File | Owner and rights | Read by |
 |---|---|---|

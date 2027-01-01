@@ -1,7 +1,7 @@
 #!/bin/sh
-# Replaces the database with a dump of the folder backups. Run as root, by hand: docs/operations.md.
-#   restore.sh backups/<dump>               refused if the current database holds data
-#   restore.sh --overwrite backups/<dump>   the current database is kept beside, as tasktracker_previous
+# Replaces the database with a dump. Run as root, by hand: docs/operations.md.
+#   restore.sh <path of the dump>               refused if the current database holds data
+#   restore.sh --overwrite <path of the dump>   the current database is kept beside, as tasktracker_previous
 # The dump goes into a new database, which takes the name of the current one at the end, in one transaction:
 # whatever fails before that, the current database is intact. The application is stopped meanwhile.
 set -eu
@@ -12,9 +12,9 @@ fail() { echo "restore: $1" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail "run it with sudo"
 overwrite=false
 if [ "${1:-}" = --overwrite ]; then overwrite=true; shift; fi
-[ $# = 1 ] || fail "usage: restore.sh [--overwrite] backups/<dump>"
+[ $# = 1 ] || fail "usage: restore.sh [--overwrite] <path of the dump>"
 dump=$1
-[ -f "${dump}" ] || fail "no file ${dump} in $(pwd)"
+[ -f "${dump}" ] || fail "no file ${dump}"
 
 postgres() { docker compose exec -T postgres "$@"; }
 # Terse: the detail of an error holds the refused row, so the title of the task (rule 6 of CLAUDE.md).
