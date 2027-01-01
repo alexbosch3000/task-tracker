@@ -3,8 +3,8 @@
 One step = one Claude Code session = one branch = one pull request. A step starts only when the previous one is merged,
 unless its line says otherwise. Each step ends with its "Done when" list, checked by a test or a command, never by a statement.
 
-Status of the design: architecture, contracts and database model are approved (2026-12-30). The entry rules were approved the same day. No
-assumption is open.
+Status of the design: architecture, contracts and database model are approved (2026-12-30). The entry rules were approved the same day. One
+assumption is open: A8 of `decisions.md`, closed during step 1.1.
 
 ## Overview
 
@@ -119,11 +119,15 @@ From step 0.4, with `installation.md`: you installed the instance on the NAS, up
 ## Lot 1 - Core
 
 ### 1.1 Sign-in and users
-- Resource server: signature, issuer, audience and expiry checked. A user row is created at the first valid call.
+- Resource server: signature, issuer, audience, expiry and scope `access_as_user` checked (decision 43).
+- Allowed accounts: `ADMIN_SUBJECTS`, plus `USER_SUBJECTS`, which is optional (decision 42). Another account gets 401 and creates no row.
+- A user row is created at the first allowed call on `/v1`.
+- `GET /me`. Without it, no operation returns the data of a user, and the isolation between two users cannot be proved.
 - `ADMIN_SUBJECTS` opens `/admin/v1`. Entra app roles are not used: they do not work with personal accounts.
-- `docs/setup-entra.md`: the registration, step by step.
+- `docs/setup-entra.md`: the registration, step by step. `scripts/check-sign-in.mjs` shows what a real token holds (assumption A8).
 
-Done when: tests cover a missing, expired, wrong-issuer and wrong-audience token; a user never reads the data of another one.
+Done when: tests cover a missing, expired, wrong-issuer and wrong-audience token, a token without the scope and an account that is not
+allowed; a user never reads the data of another one.
 
 ### 1.2 Domain: sessions
 Pure Java, no Spring. Rules in `domain-rules.md`, section 1.
@@ -138,7 +142,7 @@ Rules and cases in `text-entry.md`. Reference: `reference/claude-widget/widget.j
 Done when: every line of the case tables is a test, and passes in winter time, in summer time and on the two nights of the change.
 
 ### 1.4 Commands
-`POST /commands`, `GET /commands`, `PUT /commands/{id}/dismissal`, `/devices`, `/me`.
+`POST /commands`, `GET /commands`, `PUT /commands/{id}/dismissal`, `/devices`, `PUT /me`.
 - One transaction per command: the `command` row, the change, nothing else. Duplicate detected by the primary key.
 - Order: effective time, then `sequence`. Clock drift above 2 min gives a warning.
 

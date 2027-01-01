@@ -1,7 +1,7 @@
 # Decisions
 
 Short decision records. A new one goes at the end. A decision that changes gets a new record that names the old one.
-All those below were accepted on 2026-12-30.
+Accepted on 2026-12-30, unless the record gives another date.
 
 | # | Decision | Reason | Rejected |
 |---|---|---|---|
@@ -46,6 +46,10 @@ All those below were accepted on 2026-12-30.
 | 39 | `check-instance.sh` is the only alert today. It looks at `/readyz` from inside the container | The email of DSM needs no monitoring stack. The health check of the image does the same, so that no tool of the NAS is needed. Cost: it does not see the reverse proxy of DSM, nor a NAS that is off | A monitoring stack on the NAS |
 | 40 | `make observe` runs `grafana/otel-lgtm` on a PC, as in `family-hub`. `make smoke` runs the scripts of the NAS in `docker:cli` | The dashboard can be opened and checked. The scripts need root and docker: this image gives both without `sudo`. Cost: the version of `docker:cli` is updated by hand | Files that nobody can open. `sudo` on the PC |
 | 41 | On the NAS, the inputs are in `docker/projets/task-tracker` and the state in `docker/volumes/task-tracker`, which `VOLUMES_DIR` gives. Without this variable nothing starts | The layout of this NAS. One folder to copy for the backups, one that only an update changes. A default value could start PostgreSQL on an empty folder. Cost: `tools` keeps one folder for each application | One folder, as in `tools`. Named volumes of Docker: no folder to see, nor to give to Hyper Backup |
+| 42 | The accounts that may sign in are listed in the environment: `ADMIN_SUBJECTS`, plus `USER_SUBJECTS`, comma-separated and optional. Another account gets 401 and creates no row. Completes decision 14. 2027-01-01 | Every personal Microsoft account has the same issuer: a correct token tells who calls, not that they may. Not 403: on `/v1` it means a revoked device, and the client then clears its queue | Any correct token. A table of users to invite: one more operation to write, for one user |
+| 43 | One Entra registration for the API and all its clients, one issuer for each instance. The scope `access_as_user` is mandatory. Checked by Spring Security. 2027-01-01. [Details](#decision-43-checks-of-a-token) | One registration to create and keep. An ID token then has the same audience as an access token: only the scope tells them apart | A registration for each client. The issuer `common`. Our own code to check a signature |
+| 44 | When the identity provider cannot be reached, the application still starts and is ready. A call with a token gives 503. 2027-01-01 | With 401, the clients would ask the user to sign in again, for nothing. The instance itself works: a restart would change nothing | 401. `/readyz` down |
+| 45 | The display name comes from the claim `name`, cut to the 80 characters of the contract. Without it, a neutral text. 2027-01-01 | Nothing needs the email address: it is not stored | The email address, or the part before the `@` |
 
 ## Decision 31: from contract to code
 
@@ -141,7 +145,35 @@ on the health, metrics and refused paths.
 - PostgreSQL took 86 MB of its 256 during the same load.
 - Limit of the measure: the application has no feature yet. To measure again at the end of lot 1, and on the NAS one day after the installation.
 
+## Decision 43: checks of a token
+
+Every failure gives 401.
+
+| Claim | Must be | Note |
+|---|---|---|
+| Signature | Made with a key that the issuer publishes | |
+| `iss` | `OIDC_ISSUER`, same text | Personal accounts: `https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0` |
+| `aud` | `OIDC_CLIENT_ID` | An access token of version 2.0 holds the client id, not `api://...` |
+| `exp` | In the future | |
+| `scp` | Contains `access_as_user` | The clients request `api://<client id>/access_as_user` |
+| `sub` | In `ADMIN_SUBJECTS` or `USER_SUBJECTS` | Decision 42 |
+
+- `consumers` is a nickname of the personal accounts. It is good for the addresses that a client calls, not for `OIDC_ISSUER`: the tokens hold the
+  identifier above, and so does the discovery document of `consumers`.
+- `common` is not an issuer: its discovery document gives `https://login.microsoftonline.com/{tenantid}/v2.0`, which no token holds.
+- `sub` is different for each registration. With a new registration, the instance recognises none of its users, and their data stays under the
+  former `sub`. Keep the first registration.
+
+Sources, read on 2027-01-01: the three discovery documents of Microsoft, and its pages on
+[claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference) and on
+[personal accounts](https://learn.microsoft.com/en-us/entra/identity-platform/supported-accounts-validation).
+
 ## Assumptions
 
-None is open. A1 to A7 were settled on 2026-12-30: see decisions 19 to 23, 29 and 30.
+A1 to A7 were settled on 2026-12-30: see decisions 19 to 23, 29 and 30.
+
+| # | Open assumption | Confirmed by | Needed before |
+|---|---|---|---|
+| A8 | The access token of a personal account has the issuer, the audience and the scope of decision 43, although the application requests it for itself | The product owner, with a real account and `scripts/check-sign-in.mjs` | The code of step 1.1 |
+
 A new one is added here with a number, the person who confirms it and the step before which it is needed.
