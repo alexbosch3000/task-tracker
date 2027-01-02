@@ -25,13 +25,41 @@ flowchart LR
 You need a Microsoft Entra directory. Since June 2024, Microsoft refuses a new registration outside of a directory, and a personal account alone has none
 ([Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/reference-breaking-changes)).
 
-1. Sign in to <https://entra.microsoft.com>.
+1. Sign in to <https://entra.microsoft.com> with your personal account.
 2. Look under your account name, at the top right.
 
-   Expected: the name of a directory. An identifier such as `00000000-0000-...` means that you have none. The page of Microsoft above gives two ways
-   to get one: sign up for Azure, or join the Microsoft 365 Developer Program.
+   Expected: the name of a directory. You have none if the portal shows the error `AADSTS16000` with the tenant `Microsoft Services`, or an identifier
+   in place of the name. Then [create one](#create-a-directory) before step 3.
 
-The labels below are those of the Microsoft documentation in English, read on 2027-01-01. The portal can differ.
+3. Set the portal to English: Settings, the gear at the top → Language + region. The labels below are those of the Microsoft documentation in English,
+   read on 2027-01-01. The portal can differ.
+
+### Create a directory
+
+Only if you have none. The registration of an Azure account creates one. The Microsoft 365 Developer Program is not an alternative for a personal
+account: it asks for a Visual Studio subscription or a partner company.
+
+1. Open <https://azure.microsoft.com/free/>.
+2. Choose the free account, not pay-as-you-go, and sign in with the same personal account.
+3. Fill in the form.
+
+   Expected: a telephone number and, in most cases, a payment card. Microsoft refuses virtual and prepaid cards. The bank can show a temporary hold.
+   Nothing is charged during the trial unless you choose pay-as-you-go
+   ([Microsoft](https://learn.microsoft.com/en-us/azure/cost-management-billing/troubleshoot-subscription/troubleshoot-azure-sign-up)).
+
+4. Close every window of the portal, then sign in to <https://entra.microsoft.com> in a private window.
+
+   Expected: the name of a directory, such as `Default Directory`, and no error `AADSTS16000`.
+
+### Keep the directory
+
+Without the directory, the registration is lost and the `sub` of each user changes.
+
+| Fact | What to do |
+|---|---|
+| The Azure subscription is disabled after 30 days. [The directory remains](https://learn.microsoft.com/en-us/entra/fundamentals/how-subscriptions-associated-directory) | Nothing. Create no Azure resource |
+| Microsoft does not say whether a registration can still be changed without an active subscription | Finish this page during the 30 days. If a later change is refused, pay-as-you-go without any resource is the way out |
+| [An account without use nor sign-in for 12 months](https://learn.microsoft.com/en-us/azure/cost-management-billing/understand/keep-billing-accounts-active) is blocked after a notice, then deleted | Sign in to <https://entra.microsoft.com> at least twice a year, and read the emails of Microsoft |
 
 ## Register the application
 
@@ -159,6 +187,7 @@ Expected: one more line, `GET /v1/me 200   as expected`, once the instance has t
 
 | Message | Cause | Fix |
 |---|---|---|
+| `AADSTS16000`, in the portal | Your account has no directory | [Create a directory](#create-a-directory) |
 | `AADSTS50011`, or a page about `redirect_uri` | The redirect address is missing, or written in another way | [Add the redirect address](#add-the-redirect-address-of-the-script) |
 | `AADSTS7000218` | The redirect address has the type `Web` | Remove it, then add it with the type `Mobile and desktop applications` |
 | `AADSTS70011`, `invalid_scope` | The scope does not exist, or has another name | [Create the scope](#create-the-scope) |
